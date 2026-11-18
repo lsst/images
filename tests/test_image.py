@@ -21,7 +21,7 @@ import numpy as np
 import pytest
 
 import lsst.utils.tests
-from lsst.images import Box, DetectorFrame, Image
+from lsst.images import Box, DetectorFrame, Image, NoOverlapError
 from lsst.images.tests import (
     RoundtripFits,
     RoundtripJson,
@@ -131,6 +131,26 @@ def test_basics() -> None:
     with pytest.raises(ValueError, match="does not match bbox shape"):
         # Shape mismatch.
         Image(shape=[3, 6], bbox=Box.factory[-5:10, 0:10])
+
+
+def test_padded_to() -> None:
+    """Test that Image.padded_to grows with the right fill value and returns a
+    view when appropriate.
+    """
+    data = np.arange(12, dtype=np.float32).reshape(3, 4)
+    image = Image(data, bbox=Box.factory[0:3, 0:4])
+    padded = image.padded_to(Box.factory[-1:4, -1:5], fill=7.0)
+    assert padded.bbox == Box.factory[-1:4, -1:5]
+    assert padded.array.dtype == np.float32
+    assert padded.array[0, 0] == 7.0
+    assert padded.array[-1, -1] == 7.0
+    assert padded.array[1, 1] == data[0, 0]
+    # Cropping (bbox contained in the image's) returns a view by default.
+    cropped = image.padded_to(Box.factory[1:3, 1:3])
+    assert np.shares_memory(cropped.array, data)
+    assert not np.shares_memory(image.padded_to(Box.factory[1:3, 1:3], always_copy=True).array, data)
+    with pytest.raises(NoOverlapError):
+        image.padded_to(Box.factory[100:110, 100:110])
 
 
 def test_json_roundtrip() -> None:

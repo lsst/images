@@ -255,6 +255,23 @@ def test_basics() -> None:
         Mask(mask.array.reshape((2430, 5)), schema=schema, bbox=Box.factory[0:20, -5:45])
 
 
+def test_padded_to() -> None:
+    """Test that Mask.padded_to grows with the right fill value and returns a
+    view when appropriate.
+    """
+    rng = np.random.default_rng(501)
+    planes = make_mask_planes(rng, 4, n_placeholders=0)
+    schema = MaskSchema(planes, dtype=np.uint8)
+    mask = Mask(0, schema=schema, bbox=Box.factory[0:4, 0:4])
+    mask.array[2, 2] = schema.bitmask(planes[0].name)
+    padded = mask.padded_to(Box.factory[-1:5, -1:5], [planes[1].name])
+    assert padded.bbox == Box.factory[-1:5, -1:5]
+    # Padded pixels get the fill plane; original pixels keep their bits.
+    assert set(schema.interpret(padded.array[0, 0])) == {planes[1].name}
+    assert set(schema.interpret(padded.array[1, 1])) == set()
+    assert set(schema.interpret(padded.array[3, 3])) == {planes[0].name}
+
+
 def test_read_write() -> None:
     """Test explicit calls to Mask.read and Mask.write through FITS."""
     rng = np.random.default_rng(500)
