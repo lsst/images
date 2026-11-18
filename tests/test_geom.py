@@ -475,6 +475,14 @@ def test_box_contains_broadcasting() -> None:
     check_bounds_contains_broadcasting(Box.factory[0:20, 10:40])
 
 
+def test_box_padded() -> None:
+    """Test Box.padded with isotropic and per-axis padding."""
+    box = Box.factory[0:10, 20:30]
+    assert box.padded(3) == Box.factory[-3:13, 17:33]
+    assert box.padded(XY(x=4, y=1)) == Box.factory[-1:11, 16:34]
+    assert box.padded(YX(y=1, x=4)) == Box.factory[-1:11, 16:34]
+
+
 def test_box_intersection() -> None:
     """Test box intersection."""
     box1 = Box.factory[0:20, 30:50]
