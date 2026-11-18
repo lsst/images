@@ -306,6 +306,22 @@ def test_convex_hull() -> None:
         regions.d.difference(regions.d).convex_hull()
 
 
+def test_segmentize() -> None:
+    """Test that Box.segmentize and Polygon.segmentize subdivide long
+    segments.
+    """
+    seg = Box.factory[0:10, 0:10].segmentize(4.0)
+    assert isinstance(seg, Polygon)
+    # Vertices sit half a pixel outside the integer min/max coordinates.
+    assert seg.x_vertices.min() == -0.5
+    assert seg.x_vertices.max() == 9.5
+    assert np.all(np.hypot(np.diff(seg.x_vertices), np.diff(seg.y_vertices)) <= 4.0)
+    # None means "just to_polygon", without subdivision.
+    assert Box.factory[0:10, 0:10].segmentize(None) == Box.factory[0:10, 0:10].to_polygon()
+    poly = _make_polygon().segmentize(3.0)
+    assert np.all(np.hypot(np.diff(poly.x_vertices), np.diff(poly.y_vertices)) <= 3.0)
+
+
 def test_region_io() -> None:
     """Test serialization and stringification of non-polygon regions."""
     regions = _TestRegions()
