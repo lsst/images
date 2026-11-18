@@ -217,7 +217,7 @@ def test_polygon_legacy() -> None:
 
 
 def test_intersection() -> None:
-    """Test region intersection."""
+    """Test region intersection and the intersects predicate."""
     regions = _TestRegions()
     # Usual case:
     assert regions.a.intersection(regions.b) == Polygon.from_box(Box.factory[4:6, 3:5])
@@ -234,6 +234,17 @@ def test_intersection() -> None:
         regions.a.union(regions.c).intersection(regions.b.bbox)
         == regions.a.union(regions.c).intersection(regions.b)
     )
+    # intersects agrees with intersection on self-overlap, overlap,
+    # containment, and disjointness.
+    assert regions.a.intersects(regions.a)
+    assert regions.a.intersects(regions.b)
+    assert regions.c.intersects(regions.d)
+    assert not regions.a.intersects(regions.c)
+    # Boxes that share only a boundary point still intersect.
+    assert Box.factory[0:10, 0:10].to_polygon().intersects(Box.factory[10:20, 10:20].to_polygon())
+    # Non-box regions can intersect themselves.
+    polygon = _make_polygon()
+    assert polygon.intersects(polygon)
 
 
 def test_union() -> None:
