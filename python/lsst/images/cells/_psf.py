@@ -65,7 +65,6 @@ class CellPointSpreadFunction(PointSpreadFunction):
     - a bounding `.Box` for a subimage, which returns a new PSF with only the
       cells that cover that subimage;
     - a `CellIJ` index, which returns the kernel image for that cell.
-    -
     """
 
     def __init__(
