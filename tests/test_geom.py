@@ -483,6 +483,15 @@ def test_box_padded() -> None:
     assert box.padded(YX(y=1, x=4)) == Box.factory[-1:11, 16:34]
 
 
+def test_box_hull() -> None:
+    """Test Box.hull over boxes, points, and separate coordinate iterables."""
+    assert Box.hull(Box.factory[0:10, 0:10], Box.factory[5:15, 20:25]) == Box.factory[0:15, 0:25]
+    # Single points are treated as one-pixel-wide boxes.
+    assert Box.hull(XY(x=1, y=2), XY(x=5, y=7)) == Box.factory[2:8, 1:6]
+    assert Box.hull(Box.factory[0:2, 0:2], YX(y=10, x=-3)) == Box.factory[0:11, -3:2]
+    assert Box.hull(XY(x=0, y=0), x=[-1, 4], y=[3, 9]) == Box.factory[0:10, -1:5]
+
+
 def test_box_intersection() -> None:
     """Test box intersection."""
     box1 = Box.factory[0:20, 30:50]
