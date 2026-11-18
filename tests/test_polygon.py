@@ -236,6 +236,18 @@ def test_intersection() -> None:
     )
 
 
+def test_intersects() -> None:
+    """Test Region.intersects on overlapping and disjoint regions."""
+    box = Box.factory[0:10, 0:10].to_polygon()
+    assert box.intersects(box)
+    assert box.intersects(Box.factory[5:15, 5:15].to_polygon())
+    # Boxes that share only a boundary point still intersect.
+    assert box.intersects(Box.factory[10:20, 10:20].to_polygon())
+    assert not box.intersects(Box.factory[11:20, 11:20].to_polygon())
+    polygon = _make_polygon()
+    assert polygon.intersects(polygon)
+
+
 def test_union() -> None:
     """Test region union."""
     regions = _TestRegions()
