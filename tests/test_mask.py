@@ -272,6 +272,27 @@ def test_padded_to() -> None:
     assert set(schema.interpret(padded.array[3, 3])) == {planes[0].name}
 
 
+def test_single_pixel_fill() -> None:
+    """Test Mask construction from a 1-d single-pixel fill array."""
+    rng = np.random.default_rng(502)
+    planes = make_mask_planes(rng, 4, n_placeholders=0)
+    schema = MaskSchema(planes, dtype=np.uint8)
+    fill = schema.bitmask(planes[0].name, planes[1].name)
+    mask = Mask(fill, schema=schema, bbox=Box.factory[2:6, 3:9])
+    assert mask.bbox == Box.factory[2:6, 3:9]
+    assert (mask.array == fill).all()
+    # shape can substitute for bbox.
+    mask = Mask(fill, schema=schema, shape=(4, 6))
+    assert mask.bbox == Box.factory[0:4, 0:6]
+    assert (mask.array == fill).all()
+    with pytest.raises(TypeError, match="1-d"):
+        # Neither bbox nor shape was provided.
+        Mask(fill, schema=schema)
+    with pytest.raises(ValueError, match="3-d"):
+        # Wrong-length 1-d array is not a valid fill or array.
+        Mask(np.zeros(3, dtype=np.uint8), schema=schema)
+
+
 def test_read_write() -> None:
     """Test explicit calls to Mask.read and Mask.write through FITS."""
     rng = np.random.default_rng(500)

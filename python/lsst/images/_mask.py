@@ -466,8 +466,9 @@ class Mask(GeneralizedImage):
     Parameters
     ----------
     array_or_fill
-        Array or fill value for the mask.  If a fill value, ``bbox`` or
-        ``shape`` must be provided.
+        Array or fill value for the mask.  A 1-d array of length
+        ``schema.mask_size`` is interpreted as a fill value representing a
+        single pixel.  If a fill value, ``bbox`` or ``shape`` must be provided.
     schema
         Schema that defines the planes and their bit assignments.
     bbox
@@ -517,6 +518,14 @@ class Mask(GeneralizedImage):
             shape = tuple(shape)
         if isinstance(array_or_fill, np.ndarray):
             array = np.array(array_or_fill, dtype=schema.dtype, copy=None)
+            if array.shape == (schema.mask_size,):
+                # This is an array, but it represents a constant pixel value,
+                # broadcast to every pixel by np.full.
+                if bbox is None:
+                    if shape is None:
+                        raise TypeError("No bbox or size provided with 1-d (single-pixel) array.")
+                    bbox = Box.from_shape(shape, start=yx0)
+                array = np.full(bbox.shape + (schema.mask_size,), array, dtype=schema.dtype)
             if array.ndim != 3:
                 raise ValueError("Mask array must be 3-d.")
             if bbox is None:
