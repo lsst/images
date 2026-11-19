@@ -33,6 +33,7 @@ from typing import (
     Annotated,
     Any,
     ClassVar,
+    Generic,
     NamedTuple,
     Protocol,
     TypedDict,
@@ -77,6 +78,12 @@ if TYPE_CHECKING:
 # autodoc-typehints plugin.
 T = TypeVar("T")
 
+# PEP 695 syntax has no way to declare type variance - type checkers are
+# supposed to be able to infer it - but MyPY (at least) doesn't do that
+# correctly for generic named tuples, which should be covariant. So we have to
+# declare this the type parameter the old way.
+T_co = TypeVar("T_co", covariant=True)
+
 # Interval and Box are defined as regular Python classes rather than
 # dataclasses or Pydantic models because we might want to implement them as
 # compiled-extension types in the future, and we want that to be transparent.
@@ -97,7 +104,7 @@ class _SerializedXY[T](TypedDict):
     y: T
 
 
-class YX[T](NamedTuple):
+class YX(Generic[T_co], NamedTuple):  # noqa: UP046  (PEP 695 cannot express variance)
     """A pair of per-dimension objects, ordered ``(y, x)``.
 
     Notes
@@ -123,10 +130,10 @@ class YX[T](NamedTuple):
     XY
     """
 
-    y: T
+    y: T_co
     """The y / row object."""
 
-    x: T
+    x: T_co
     """The x / column object."""
 
     @property
@@ -134,7 +141,7 @@ class YX[T](NamedTuple):
         """A tuple of the same objects in the opposite order."""
         return XY(x=self.x, y=self.y)
 
-    def map[U](self, func: Callable[[T], U]) -> YX[U]:
+    def map[U](self, func: Callable[[T_co], U]) -> YX[U]:
         """Apply a function to both objects.
 
         Parameters
@@ -196,18 +203,18 @@ class YX[T](NamedTuple):
         )
 
     @classmethod
-    def _validate(cls, data: _SerializedYX[T]) -> YX[T]:
+    def _validate(cls, data: _SerializedYX[Any]) -> YX[T_co]:
         return cls(**data)
 
     @classmethod
-    def _from_list(cls, data: list[T]) -> YX[T]:
+    def _from_list(cls, data: list[Any]) -> YX[T_co]:
         return cls(*data)
 
-    def _serialize(self) -> _SerializedYX[T]:
+    def _serialize(self) -> _SerializedYX[T_co]:
         return {"y": self.y, "x": self.x}
 
 
-class XY[T](NamedTuple):
+class XY(Generic[T_co], NamedTuple):  # noqa: UP046  (PEP 695 cannot express variance)
     """A pair of per-dimension objects, ordered ``(x, y)``.
 
     Notes
@@ -232,10 +239,10 @@ class XY[T](NamedTuple):
     YX
     """
 
-    x: T
+    x: T_co
     """The x / column object."""
 
-    y: T
+    y: T_co
     """The y / row object."""
 
     @property
@@ -243,7 +250,7 @@ class XY[T](NamedTuple):
         """A tuple of the same objects in the opposite order."""
         return YX(y=self.y, x=self.x)
 
-    def map[U](self, func: Callable[[T], U]) -> XY[U]:
+    def map[U](self, func: Callable[[T_co], U]) -> XY[U]:
         """Apply a function to both objects.
 
         Parameters
@@ -304,14 +311,14 @@ class XY[T](NamedTuple):
         )
 
     @classmethod
-    def _validate(cls, data: _SerializedXY[T]) -> XY[T]:
+    def _validate(cls, data: _SerializedXY[Any]) -> XY[T_co]:
         return cls(**data)
 
     @classmethod
-    def _from_list(cls, data: list[T]) -> XY[T]:
+    def _from_list(cls, data: list[Any]) -> XY[T_co]:
         return cls(*data)
 
-    def _serialize(self) -> _SerializedXY[T]:
+    def _serialize(self) -> _SerializedXY[T_co]:
         return {"x": self.x, "y": self.y}
 
 
