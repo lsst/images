@@ -107,6 +107,14 @@ Notes and Caveats
 - `Box` and `Region` (and by extension, `Polygon`) all satisfy the `Bounds` `~typing.Protocol`, allowing them to be attached to various objects (e.g. `~psfs.PointSpreadFunction`, `Transform`) to specify the region where those objects are valid.
   The `Bounds` system is not yet fully implemented in `tadpl`, but the goal is to provide consistent control options (e.g. raise, warn, extrapolate) for handling out-of-bounds positions across the library.
 
+Ellipses
+^^^^^^^^
+
+The many types in `lsst.afw.geom.ellipses` map to `Ellipse`, though the latter doesn't cover quite as many parameterizations of complex ellipticity.
+Instead of using different types for different parameterizations, the initial parameterization for `Ellipse` is set by the constructor keyword arguments or factory method, and then other parameterizations are computed and remembered as needed.
+`tadpl` also has an `EllipseArray` type, which can be used to do vectorized conversions of array parameters.
+``to_legacy`` and ``from_legacy`` conversions between `Ellipse` and `lsst.afw.geom.ellipses.Quadrupole` are not provided.
+
 Coordinate Systems and Transforms
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
