@@ -16,6 +16,7 @@ import functools
 import os
 from typing import Any, ClassVar
 
+import astropy.units as u
 import numpy as np
 import pydantic
 import pytest
@@ -24,6 +25,7 @@ from lsst.images import (
     YX,
     Box,
     DetectorFrame,
+    FieldAngleFrame,
     FocalPlaneFrame,
     Transform,
     TransformSerializationModel,
@@ -337,49 +339,128 @@ def test_camera_frame_set_from_legacy_uses_camera_name(reset_afw_mask_planes: No
         assert frames.detector(legacy_detector.getId()).detector == legacy_detector.getId()
 
 
-def compare_to_legacy_camera(legacy_camera: Any, frame_set: CameraFrameSet) -> None:
+def compare_to_legacy_camera(legacy_camera: Any, frame_set: CameraFrameSet, *, detector_id: int) -> None:
     """Assert that transforms extracted from a CameraFrameSet match the
     legacy afw implementations.
+
+    Parameters
+    ----------
+    legacy_camera
+        Legacy `lsst.afw.cameraGeom.Camera` to compare against.
+    frame_set
+        Frame set to check.  Every detector's bounding box is checked; the
+        transforms of one detector are exercised in detail.
+    detector_id
+        ID of the detector whose transforms are exercised.
     """
     from lsst.afw.cameraGeom import FIELD_ANGLE, FOCAL_PLANE, PIXELS
     from lsst.geom import Point2D
 
     for legacy_detector in legacy_camera:
-        detector_id = legacy_detector.getId()
-        expected_bbox = Box.from_legacy(legacy_detector.getBBox())
-        assert frame_set.detector(detector_id).bbox == expected_bbox, f"Detector {detector_id}"
-    legacy_detector = legacy_camera[16]
-    pixel_legacy_points = [Point2D(50.0, 60.0), Point2D(801.2, 322.8), Point2D(33.5, 22.1)]
+        assert frame_set.detector(legacy_detector.getId()).bbox == Box.from_legacy(
+            legacy_detector.getBBox()
+        ), f"Detector {legacy_detector.getId()}"
+    legacy_detector = legacy_camera[detector_id]
+    bbox = Box.from_legacy(legacy_detector.getBBox())
+    x0, x1 = bbox.x.start, bbox.x.stop - 1
+    y0, y1 = bbox.y.start, bbox.y.stop - 1
+    # One corner plus two interior points that are not centered on pixels or
+    # symmetric about the center, so polynomial cross terms cannot cancel.
+    pixel_legacy_points = [
+        Point2D(x0, y0),
+        Point2D(x0 + 0.25 * (x1 - x0), y0 + 0.75 * (y1 - y0)),
+        Point2D(x0 + 0.625 * (x1 - x0), y0 + 0.375 * (y1 - y0)),
+    ]
     fp_legacy_points = [legacy_detector.transform(p, PIXELS, FOCAL_PLANE) for p in pixel_legacy_points]
     fa_legacy_points = [legacy_detector.transform(p, PIXELS, FIELD_ANGLE) for p in pixel_legacy_points]
     pixel_xy_array = legacy_points_to_xy_array(pixel_legacy_points)
     fp_xy_array = legacy_points_to_xy_array(fp_legacy_points)
     fa_xy_array = legacy_points_to_xy_array(fa_legacy_points)
+    # AST recovers pixel positions through an iterative inverse (TolInv=1e-8),
+    # so recovered coordinates carry ~1e-10 of noise that a purely relative
+    # tolerance cannot absorb at a pixel or field-angle coordinate of zero.
+    pixel_atol = 1e-9 * u.pix
+    fp_atol = 1e-7 * u.mm
+    fa_atol = 1e-7 * u.arcsec
     # Test transforms extracted directly from the frame set.
-    pixel_to_fp = frame_set[frame_set.detector(16), frame_set.focal_plane()]
-    check_transform(pixel_to_fp, pixel_xy_array, fp_xy_array, frame_set.detector(16), frame_set.focal_plane())
-    pixel_to_fa = frame_set[frame_set.detector(16), frame_set.field_angle()]
-    check_transform(pixel_to_fa, pixel_xy_array, fa_xy_array, frame_set.detector(16), frame_set.field_angle())
+    pixel_to_fp = frame_set[frame_set.detector(detector_id), frame_set.focal_plane()]
+    check_transform(
+        pixel_to_fp,
+        pixel_xy_array,
+        fp_xy_array,
+        frame_set.detector(detector_id),
+        frame_set.focal_plane(),
+        in_atol=pixel_atol,
+        out_atol=fp_atol,
+    )
+    pixel_to_fa = frame_set[frame_set.detector(detector_id), frame_set.field_angle()]
+    check_transform(
+        pixel_to_fa,
+        pixel_xy_array,
+        fa_xy_array,
+        frame_set.detector(detector_id),
+        frame_set.field_angle(),
+        in_atol=pixel_atol,
+        out_atol=fa_atol,
+    )
     fp_to_fa = frame_set[frame_set.focal_plane(), frame_set.field_angle()]
-    check_transform(fp_to_fa, fp_xy_array, fa_xy_array, frame_set.focal_plane(), frame_set.field_angle())
+    check_transform(
+        fp_to_fa,
+        fp_xy_array,
+        fa_xy_array,
+        frame_set.focal_plane(),
+        frame_set.field_angle(),
+        in_atol=fp_atol,
+        out_atol=fa_atol,
+    )
     # Test a composition.
     pixel_to_fa_indirect = pixel_to_fp.then(fp_to_fa)
     check_transform(
         pixel_to_fa_indirect,
         pixel_xy_array,
         fa_xy_array,
-        frame_set.detector(16),
+        frame_set.detector(detector_id),
         frame_set.field_angle(),
+        in_atol=pixel_atol,
+        out_atol=fa_atol,
     )
     pixel_to_fp_d, fp_to_fa_d = pixel_to_fa_indirect.decompose()
     check_transform(
-        pixel_to_fp_d, pixel_xy_array, fp_xy_array, frame_set.detector(16), frame_set.focal_plane()
+        pixel_to_fp_d,
+        pixel_xy_array,
+        fp_xy_array,
+        frame_set.detector(detector_id),
+        frame_set.focal_plane(),
+        in_atol=pixel_atol,
+        out_atol=fp_atol,
     )
-    check_transform(fp_to_fa_d, fp_xy_array, fa_xy_array, frame_set.focal_plane(), frame_set.field_angle())
-    fa_to_fp_d, fp_to_pixel_d = pixel_to_fa_indirect.inverted().decompose()
-    check_transform(fa_to_fp_d, fa_xy_array, fp_xy_array, frame_set.field_angle(), frame_set.focal_plane())
     check_transform(
-        fp_to_pixel_d, fp_xy_array, pixel_xy_array, frame_set.focal_plane(), frame_set.detector(16)
+        fp_to_fa_d,
+        fp_xy_array,
+        fa_xy_array,
+        frame_set.focal_plane(),
+        frame_set.field_angle(),
+        in_atol=fp_atol,
+        out_atol=fa_atol,
+    )
+    fa_to_fp_d, fp_to_pixel_d = pixel_to_fa_indirect.inverted().decompose()
+    check_transform(
+        fa_to_fp_d,
+        fa_xy_array,
+        fp_xy_array,
+        frame_set.field_angle(),
+        frame_set.focal_plane(),
+        in_atol=fa_atol,
+        out_atol=fp_atol,
+    )
+    check_transform(
+        fp_to_pixel_d,
+        fp_xy_array,
+        pixel_xy_array,
+        frame_set.focal_plane(),
+        frame_set.detector(detector_id),
+        in_atol=fp_atol,
+        out_atol=pixel_atol,
     )
 
 
@@ -393,7 +474,7 @@ def test_camera(legacy_camera: Any) -> None:
     legacy_camera = legacy_camera
     frame_set = CameraFrameSet.from_legacy(legacy_camera)
     detector_id: int = DP2_VISIT_DETECTOR_DATA_ID["detector"]
-    compare_to_legacy_camera(legacy_camera, frame_set)
+    compare_to_legacy_camera(legacy_camera, frame_set, detector_id=detector_id)
     test_holder = FrameSetTestHolder(
         frames=frame_set,
         pixels_to_fp=frame_set[frame_set.detector(detector_id), frame_set.focal_plane()],
@@ -405,7 +486,7 @@ def test_camera(legacy_camera: Any) -> None:
         # Instead of storing the AST mapping directly, we should have
         # stored a reference to the frame set:
         assert isinstance(roundtrip1.serialized.pixels_to_fp.mappings[0], PointerModel)
-    compare_to_legacy_camera(legacy_camera, roundtrip1.result.frames)
+    compare_to_legacy_camera(legacy_camera, roundtrip1.result.frames, detector_id=detector_id)
     assert roundtrip1.result.pixels_to_fp.in_frame == frame_set.detector(detector_id)
     assert roundtrip1.result.pixels_to_fp.out_frame == frame_set.focal_plane()
     assert (
@@ -422,13 +503,92 @@ def test_camera(legacy_camera: Any) -> None:
         raw_data = roundtrip2.inspect()
         assert len(raw_data["indirect"]) == 1
         assert raw_data["frames"] == {"$ref": "#/indirect/0"}
-    compare_to_legacy_camera(legacy_camera, roundtrip2.result.frames)
+    compare_to_legacy_camera(legacy_camera, roundtrip2.result.frames, detector_id=detector_id)
     assert roundtrip2.result.pixels_to_fp.in_frame == frame_set.detector(detector_id)
     assert roundtrip2.result.pixels_to_fp.out_frame == frame_set.focal_plane()
     assert (
         roundtrip2.result.pixels_to_fp._ast_mapping.simplified().show()
         == test_holder.pixels_to_fp._ast_mapping.simplified().show()
     )
+
+
+def test_frame_set_from_transforms_matches_legacy(legacy_camera: Any) -> None:
+    """Build a `~.cameras.CameraFrameSet` from `~.transforms.Transform`
+    objects converted out of a legacy Camera and require it to agree with the
+    frame set converted from that Camera directly.
+    """
+    from lsst.afw.cameraGeom import FIELD_ANGLE, FOCAL_PLANE, PIXELS
+
+    frame_set = CameraFrameSet.from_legacy(legacy_camera)
+    focal_plane = frame_set.focal_plane()
+    field_angle = frame_set.field_angle()
+    first_legacy_detector = next(iter(legacy_camera))
+    built = CameraFrameSet.from_transforms(
+        Transform.from_legacy(
+            first_legacy_detector.getTransform(FOCAL_PLANE, FIELD_ANGLE), focal_plane, field_angle
+        ),
+        [
+            Transform.from_legacy(
+                legacy_detector.getTransform(PIXELS, FOCAL_PLANE),
+                DetectorFrame(
+                    instrument=legacy_camera.getName(),
+                    detector=legacy_detector.getId(),
+                    bbox=Box.from_legacy(legacy_detector.getBBox()),
+                ),
+                focal_plane,
+            )
+            for legacy_detector in legacy_camera
+        ],
+    )
+    assert built == frame_set
+    compare_to_legacy_camera(legacy_camera, built, detector_id=first_legacy_detector.getId())
+
+
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("field_angle_instrument", r"field angle frame has OtherCam"),
+        ("field_angle_visit", r"field angle frame has 7"),
+        ("detector_instrument", r"detector frame 3 has OtherCam"),
+        ("detector_visit", r"detector frame 3 has 7"),
+        ("detector_out_frame", r"Detector transform output frame must be"),
+    ],
+)
+def test_frame_set_from_transforms_frame_mismatch(case: str, message: str) -> None:
+    """Test that `~.cameras.CameraFrameSet.from_transforms` rejects transforms
+    whose frames are not consistent.
+    """
+    instrument = "CamTest"
+    focal_plane = FocalPlaneFrame(instrument=instrument, unit=u.mm)
+    field_angle = FieldAngleFrame(instrument=instrument)
+    detector_frame = DetectorFrame(instrument=instrument, detector=3, bbox=Box.factory[0:10, 0:4])
+    detector_out_frame = focal_plane
+    match case:
+        case "field_angle_instrument":
+            field_angle = field_angle.model_copy(update={"instrument": "OtherCam"})
+        case "field_angle_visit":
+            field_angle = field_angle.model_copy(update={"visit": 7})
+        case "detector_instrument":
+            detector_frame = detector_frame.model_copy(update={"instrument": "OtherCam"})
+        case "detector_visit":
+            detector_frame = detector_frame.model_copy(update={"visit": 7})
+        case "detector_out_frame":
+            detector_out_frame = focal_plane.model_copy(update={"unit": u.m})
+    with pytest.raises(ValueError, match=message):
+        CameraFrameSet.from_transforms(
+            Transform.affine(
+                focal_plane,
+                field_angle,
+                np.array([[-1.0e-4, 0.0, 0.0], [0.0, 1.0e-4, 0.0], [0.0, 0.0, 1.0]]),
+            ),
+            [
+                Transform.affine(
+                    detector_frame,
+                    detector_out_frame,
+                    np.array([[0.011, 0.0, 0.0], [0.0, 0.011, 0.0], [0.0, 0.0, 1.0]]),
+                )
+            ],
+        )
 
 
 @dataclasses.dataclass
