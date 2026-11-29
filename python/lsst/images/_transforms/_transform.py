@@ -200,7 +200,7 @@ class Transform[I: Frame, O: Frame](DescribableMixin):
 
     @staticmethod
     def identity(frame: I) -> Transform[I, I]:
-        """Construct a trivial transform that maps a frame to itelf.
+        """Construct a trivial transform that maps a frame to itself.
 
         Parameters
         ----------
