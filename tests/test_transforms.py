@@ -21,7 +21,7 @@ import astropy.wcs
 import numpy as np
 import pydantic
 import pytest
-from astropy.coordinates import Longitude
+from astropy.coordinates import Longitude, SkyCoord
 
 from lsst.images import (
     ICRS,
@@ -44,6 +44,7 @@ from lsst.images.tests import (
     DP2_VISIT_DETECTOR_DATA_ID,
     RoundtripFits,
     RoundtripJson,
+    assert_values_equal,
     check_transform,
     compare_sky_projection_to_legacy_wcs,
     legacy_points_to_xy_array,
@@ -242,6 +243,76 @@ def test_affine_3x3() -> None:
         in_atol=1e-15 * u.pix,
         out_atol=1e-15 * u.pix,
     )
+
+
+def test_sky_rotation() -> None:
+    """Test ``Transform.sky_rotation`` against astropy spherical trig."""
+    angular_frame = GeneralFrame(unit=u.rad)
+    pointings = [
+        SkyCoord(ra=45.0, dec=30.0, unit="deg", frame="icrs"),
+        SkyCoord(ra=0.0, dec=0.0, unit="deg", frame="icrs"),
+        SkyCoord(ra=359.9, dec=-65.0, unit="deg", frame="icrs"),
+        SkyCoord(ra=120.0, dec=89.5, unit="deg", frame="icrs"),  # meridians converge
+    ]
+    rotations = [0.0, 30.0, 90.0, 250.7803018484177, 314.98128613456913]
+    samples = np.random.default_rng(43).uniform(-0.3, 0.3, size=(2, 6))
+    step = 1.0e-4  # radians
+    xs = np.concatenate([[0.0, 0.0, step], samples[0]])
+    ys = np.concatenate([[0.0, step, 0.0], samples[1]])
+    for pointing in pointings:
+        for rotation_deg in rotations:
+            rotation = rotation_deg * u.deg
+            where = f"pointing {pointing}, rotation {rotation}"
+            transform = Transform.sky_rotation(angular_frame, pointing=pointing, rotation=rotation)
+            assert transform.out_frame == ICRS
+            out = transform.apply_forward(x=xs, y=ys)
+            coords = SkyCoord(out.x, out.y, unit="rad", frame="icrs")
+            origin, y_axis_point, x_axis_point = coords[:3]
+            assert_values_equal(origin, pointing, atol=1.0e-8 * u.arcsec, label=where)
+            assert_values_equal(
+                origin.position_angle(y_axis_point),
+                rotation.to(u.deg),
+                atol=1.0e-7 * u.deg,
+                wrap_angles=True,
+                label=f"{where}, y axis",
+            )
+            assert_values_equal(
+                origin.position_angle(x_axis_point),
+                rotation.to(u.deg) + 90.0 * u.deg,
+                atol=1.0e-7 * u.deg,
+                wrap_angles=True,
+                label=f"{where}, x axis",
+            )
+            # Test that great-circle separations are preserved.
+            in_coords = SkyCoord(samples[0], samples[1], unit="rad", frame="icrs")
+            out_coords = coords[3:]
+            assert_values_equal(
+                out_coords.separation(out_coords[:, None]).to(u.rad),
+                in_coords.separation(in_coords[:, None]).to(u.rad),
+                atol=1.0e-12 * u.rad,
+                label=where,
+            )
+            # AST normalizes sky longitudes into [0, 2pi).
+            assert np.all(out.x >= 0.0), where
+            assert np.all(out.x < 2.0 * np.pi), where
+            # The SphMap sandwich has to stay invertible on its own.
+            back = transform.inverted().apply_forward(x=out.x, y=out.y)
+            assert_values_equal(back.x, xs, atol=1.0e-12, label=where)
+            assert_values_equal(back.y, ys, atol=1.0e-12, label=where)
+
+
+def test_sky_rotation_arguments() -> None:
+    """Test that ``Transform.sky_rotation`` takes its pointing in any sky frame
+    and its rotation in any angular unit.
+    """
+    angular_frame = GeneralFrame(unit=u.rad)
+    galactic = SkyCoord(l=120.0, b=-30.0, unit="deg", frame="galactic")
+    in_degrees = Transform.sky_rotation(angular_frame, pointing=galactic, rotation=30.0 * u.deg)
+    in_radians = Transform.sky_rotation(
+        angular_frame, pointing=galactic.icrs, rotation=np.deg2rad(30.0) * u.rad
+    )
+    point = XY(0.05, -0.02)
+    assert_values_equal(in_degrees.apply_forward(point), in_radians.apply_forward(point), atol=1.0e-14)
 
 
 def compare_to_legacy_camera(legacy_camera: Any, frame_set: CameraFrameSet) -> None:
