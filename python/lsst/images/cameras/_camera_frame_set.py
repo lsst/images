@@ -184,9 +184,10 @@ class CameraFrameSet(FrameSet):
                 f"No frame for detector {detector!r} in camera for {self.instrument!r}."
             ) from None
         ast_frame = self._ast.getFrame(frame_id, copy=False)
+        # AST's Bottom and Top are both inclusive, but Box.stop is exclusive.
         bbox = Box.factory[
-            int(ast_frame.getBottom(2)) : int(ast_frame.getTop(2)),
-            int(ast_frame.getBottom(1)) : int(ast_frame.getTop(1)),
+            int(ast_frame.getBottom(2)) : int(ast_frame.getTop(2)) + 1,
+            int(ast_frame.getBottom(1)) : int(ast_frame.getTop(1)) + 1,
         ]
         return _frames.DetectorFrame(instrument=self.instrument, detector=detector, visit=visit, bbox=bbox)
 

@@ -22,6 +22,7 @@ import pytest
 
 from lsst.images import (
     YX,
+    Box,
     DetectorFrame,
     FocalPlaneFrame,
     Transform,
@@ -127,6 +128,9 @@ def test_camera_detector_legacy_conversions(legacy_camera_data: dict[str, Any]) 
             legacy_detector_1,
             instrument=DP2_VISIT_DETECTOR_DATA_ID["instrument"],
         )
+        # The frame's bounding box comes out of the camera's AST FrameSet;
+        # the detector's comes out of the legacy bbox directly.
+        assert detector.frame.bbox == detector.bbox
         compare_detector_to_legacy(detector, legacy_detector_1, is_raw_assembled=False)
         with RoundtripFits(detector) as roundtrip:
             pass
@@ -340,6 +344,10 @@ def compare_to_legacy_camera(legacy_camera: Any, frame_set: CameraFrameSet) -> N
     from lsst.afw.cameraGeom import FIELD_ANGLE, FOCAL_PLANE, PIXELS
     from lsst.geom import Point2D
 
+    for legacy_detector in legacy_camera:
+        detector_id = legacy_detector.getId()
+        expected_bbox = Box.from_legacy(legacy_detector.getBBox())
+        assert frame_set.detector(detector_id).bbox == expected_bbox, f"Detector {detector_id}"
     legacy_detector = legacy_camera[16]
     pixel_legacy_points = [Point2D(50.0, 60.0), Point2D(801.2, 322.8), Point2D(33.5, 22.1)]
     fp_legacy_points = [legacy_detector.transform(p, PIXELS, FOCAL_PLANE) for p in pixel_legacy_points]
