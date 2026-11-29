@@ -2,6 +2,8 @@ setupRequired(tadpl)
 setupRequired(daf_butler)
 setupRequired(resources)
 setupRequired(astro_metadata_translator)
+setupRequired(sphgeom)
+setupRequired(utils)
 
 setupOptional(testdata_images)
 setupOptional(afw)
