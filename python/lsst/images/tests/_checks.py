@@ -2178,6 +2178,7 @@ def compare_detector_to_legacy(
     assert legacy_detector.getId() == detector.id
     assert DetectorType.from_legacy(legacy_detector.getType()) == detector.type
     assert Box.from_legacy(legacy_detector.getBBox()) == detector.bbox
+    assert detector.frame.bbox == detector.bbox
     assert legacy_detector.getSerial() == detector.serial
     legacy_orientation = legacy_detector.getOrientation()
     assert legacy_orientation.getFpPosition3().getX() == detector.orientation.focal_plane_x
