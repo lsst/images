@@ -13,6 +13,7 @@ from __future__ import annotations
 
 __all__ = ("CameraFrameSet", "CameraFrameSetSerializationModel")
 
+from collections.abc import Mapping
 from typing import Any, ClassVar
 
 import astropy.units as u
@@ -36,8 +37,9 @@ class CameraFrameSet(FrameSet):
     The `CameraFrameSet` class constructor is considered a private
     implementation detail.  At present, instances can only be obtained by
     loading them from storage (via
-    `~CameraFrameSetSerializationModel.deserialize`) or converting a legacy
-    `lsst.afw.cameraGeom` object (`from_legacy`).
+    `~CameraFrameSetSerializationModel.deserialize`), converting a legacy
+    `lsst.afw.cameraGeom` object (`from_legacy`), or composing coordinate
+    transforms with `from_transforms`.
 
     Parameters
     ----------
@@ -81,16 +83,16 @@ class CameraFrameSet(FrameSet):
         self._field_angle_frame = _frames.FieldAngleFrame(instrument=instrument)
         if self._field_angle_frame_id == 0:
             raise ValueError("No FIELD_ANGLE frame in camera AST FrameSet.")
+        # Reset the current frame to the base frame to make the FrameSet's
+        # as-a-Frame attributes deterministic.
+        self._ast.current = self._ast.base
 
     def __eq__(self, other: object) -> bool:
         if type(other) is not CameraFrameSet:
             return NotImplemented
         # Every cached attribute on this class is derived from ``_ast`` and
-        # the instrument name.  Compare the *simplified* AST serialisations
-        # explicitly rather than relying on ``Object.__eq__``: what we care
-        # about is that the two frame sets describe the same transforms, and
-        # simplifying first makes the check about behaviour rather than the
-        # particular intermediate representation.
+        # the instrument name, we can use the simplified AST dump for
+        # comparisons.
         return (
             self.instrument == other.instrument
             and self._ast.simplified().show() == other._ast.simplified().show()
@@ -269,6 +271,123 @@ class CameraFrameSet(FrameSet):
         if name is None:
             name = camera.getName()
         return CameraFrameSet(name, ast_frame_set)
+
+    @staticmethod
+    def from_transforms(
+        instrument: str,
+        *,
+        focal_plane_unit: u.UnitBase | str,
+        focal_plane_to_field_angle: Transform[_frames.FocalPlaneFrame, _frames.FieldAngleFrame],
+        detector_transforms: Mapping[int, Transform[_frames.DetectorFrame, _frames.FocalPlaneFrame]],
+    ) -> CameraFrameSet:
+        """Construct a frame set from coordinate transforms.
+
+        Parameters
+        ----------
+        instrument
+            Short (butler dimension) name of the instrument.
+        focal_plane_unit
+            Units of the focal-plane coordinates.
+        focal_plane_to_field_angle
+            Transform from focal-plane to field-angle coordinates.  For a
+            camera without distortions, this is typically a TAN WCS read with
+            `Transform.from_fits_wcs` whose ``CRVAL`` is ``(0, 0)``, so that
+            the field-angle origin is the optical axis.  The transform's
+            frames must name this instrument and carry no visit ID.
+        detector_transforms
+            Mapping of detector ID to the transform from that detector's
+            pixel coordinates to focal-plane coordinates.  The input frame's
+            bounding box defines the detector's pixel bounds.
+
+        Returns
+        -------
+        frame_set : `CameraFrameSet`
+            A frame set relating the detector, focal-plane, and field-angle
+            coordinate systems of the camera.
+
+        Notes
+        -----
+        The AST frames are written with the titles, axis labels, axis units,
+        and zero-padded detector idents that
+        `lsst.afw.cameraGeom.TransformMap.makeFrameSet` writes, so a frame set
+        built here compares equal to one converted from an equivalent legacy
+        `lsst.afw.cameraGeom.Camera`.
+        """
+        unit = u.Unit(focal_plane_unit)
+        expected_focal_plane = _frames.FocalPlaneFrame(instrument=instrument, unit=unit)
+        expected_field_angle = _frames.FieldAngleFrame(instrument=instrument)
+        if (
+            focal_plane_to_field_angle.in_frame != expected_focal_plane
+            or focal_plane_to_field_angle.out_frame != expected_field_angle
+        ):
+            raise ValueError(
+                "focal_plane_to_field_angle frames must be "
+                f"{expected_focal_plane!r} and {expected_field_angle!r}, got "
+                f"{focal_plane_to_field_angle.in_frame!r} and "
+                f"{focal_plane_to_field_angle.out_frame!r}."
+            )
+        for detector, transform in detector_transforms.items():
+            in_frame = transform.in_frame
+            if (
+                in_frame.instrument != instrument
+                or in_frame.detector != detector
+                or in_frame.visit is not None
+            ):
+                raise ValueError(
+                    "Detector transform input frame must be an unvisited "
+                    f"detector frame for detector {detector} of {instrument!r}, got {in_frame!r}."
+                )
+            if transform.out_frame != expected_focal_plane:
+                raise ValueError(
+                    f"Detector transform output frame must be {expected_focal_plane!r}, "
+                    f"got {transform.out_frame!r}."
+                )
+        ast_frame_set = astshim.FrameSet(
+            CameraFrameSet._make_ast_frame("FOCAL_PLANE", title="Focal Plane Coordinates", unit=unit)
+        )
+        ast_frame_set.addFrame(
+            astshim.FrameSet.BASE,
+            focal_plane_to_field_angle._ast_mapping,
+            # FieldAngle is radians by definition, so the field-angle axes
+            # carry that unit rather than leaving it unset.
+            CameraFrameSet._make_ast_frame("FIELD_ANGLE", title="Field Angle Coordinates", unit="rad"),
+        )
+        for detector, transform in detector_transforms.items():
+            # Detector IDs are zero-padded to three digits in the frame ident,
+            # as lsst.afw.cameraGeom does, while the title carries the
+            # unpadded number.
+            ast_frame_set.addFrame(
+                astshim.FrameSet.BASE,
+                transform._ast_mapping.inverted(),
+                CameraFrameSet._make_ast_frame(
+                    f"DETECTOR_{detector:03d}",
+                    title=f"Pixel Coordinates (Detector {detector})",
+                    unit="pix",
+                    bbox=transform.in_frame.bbox,
+                ),
+            )
+        return CameraFrameSet(instrument, ast_frame_set)
+
+    @staticmethod
+    def _make_ast_frame(
+        ident: str,
+        *,
+        title: str,
+        unit: u.UnitBase | None = None,
+        bbox: Box | None = None,
+    ) -> Any:
+        lines = ["Begin Frame", f'  Ident = "{ident}"', " IsA Object", f'  Title = "{title}"', "  Naxes = 2"]
+        for axis, label in ((1, "x"), (2, "y")):
+            lines += [f"  Ax{axis} =", "    Begin Axis", f'      Label = "{label}"']
+            if unit is not None:
+                lines.append(f'      Unit = "{unit}"')
+            if bbox is not None:
+                interval = bbox.x if axis == 1 else bbox.y
+                lines.append(f"      Bottom = {interval.min}")
+                lines.append(f"      Top = {interval.max}")
+            lines.append("    End Axis")
+        lines.append("End Frame")
+        return astshim.Frame.fromString("\n".join(lines))
 
 
 class CameraFrameSetSerializationModel(ArchiveTree):
