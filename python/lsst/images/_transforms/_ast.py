@@ -29,6 +29,7 @@ __all__ = (
     "PolyMap",
     "ShiftMap",
     "SkyFrame",
+    "SphMap",
     "StringStream",
     "UnitMap",
     "ZoomMap",
@@ -54,6 +55,7 @@ else:
             PolyMap,
             ShiftMap,
             SkyFrame,
+            SphMap,
             StringStream,
             UnitMap,
             ZoomMap,
@@ -265,6 +267,12 @@ if USING_STARLINK_PYAST:
             super().__init__(starlink.Ast.MatrixMap(matrix, options))
 
         _IMPL_TYPE: ClassVar[type[starlink.Ast.MatrixMap]] = starlink.Ast.MatrixMap
+
+    class SphMap(Mapping):
+        def __init__(self, options: str = "") -> None:
+            super().__init__(starlink.Ast.SphMap(options))
+
+        _IMPL_TYPE: ClassVar[type[starlink.Ast.SphMap]] = starlink.Ast.SphMap
 
     class Frame(Mapping):
         def __init__(self, n_axes: int, options: str = "") -> None:

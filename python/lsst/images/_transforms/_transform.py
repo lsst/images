@@ -22,6 +22,7 @@ import textwrap
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, ClassVar, TypeVar, assert_type, cast, final, overload
 
+import astropy.coordinates
 import astropy.io.fits.header
 import astropy.units as u
 import numpy as np
@@ -235,6 +236,48 @@ class Transform[I: Frame, O: Frame](DescribableMixin):
             return Transform(in_frame, out_frame, linear.then(shift))
         else:
             raise ValueError("Affine transform array must be 2x2 or 3x3.")
+
+    @staticmethod
+    def sky_rotation(
+        in_frame: I,
+        *,
+        pointing: astropy.coordinates.SkyCoord,
+        rotation: u.Quantity,
+    ) -> Transform[I, SkyFrame]:
+        """Construct a rotation of the celestial sphere that maps an arbitrary
+        spherical frame onto ICRS.
+
+        Parameters
+        ----------
+        in_frame
+            Coordinate frame for input points.  Input coordinates are angles
+            (radians) measured from an arbitrary reference point.
+        pointing
+            Position on the sky where the input frame's origin lands.
+        rotation
+            Position angle of the input ``y`` axis, measured from North
+            toward East.  This is the sense of ``orientation`` in
+            ``lsst.afw.geom.makeSkyWcs`` and of the ``sky_angle`` field of the
+            ``exposure`` dimension record, so either can be passed directly.
+        """
+        ra = pointing.icrs.ra.radian
+        dec = pointing.icrs.dec.radian
+        position_angle = rotation.to_value(u.radian)
+        boresight = np.array(
+            [np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)],
+        )
+        east = np.array([-np.sin(ra), np.cos(ra), 0.0])
+        north = np.array([-np.cos(ra) * np.sin(dec), -np.sin(ra) * np.sin(dec), np.cos(dec)])
+        matrix = np.column_stack(
+            [
+                boresight,
+                np.cos(position_angle) * east - np.sin(position_angle) * north,
+                np.sin(position_angle) * east + np.cos(position_angle) * north,
+            ]
+        )
+        sphere = astshim.SphMap()
+        mapping = sphere.inverted().then(astshim.MatrixMap(matrix)).then(sphere)
+        return Transform(in_frame, SkyFrame.ICRS, mapping)
 
     @property
     def in_frame(self) -> I:
