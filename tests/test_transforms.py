@@ -27,9 +27,11 @@ from lsst.images import (
     YX,
     Box,
     DetectorFrame,
+    FieldAngleFrame,
     FocalPlaneFrame,
     GeneralFrame,
     SkyProjection,
+    TractFrame,
     Transform,
 )
 from lsst.images._transforms import _ast as astshim
@@ -65,6 +67,16 @@ def legacy_detector_wcs(reset_afw_mask_planes: None) -> dict[str, Any]:  # noqa:
         "wcs_bbox": Box.from_legacy(reader.readDetector().getBBox()),
         "subimage_bbox": Box.from_legacy(reader.readBBox()),
     }
+
+
+def test_frame_str() -> None:
+    """Test the short human-readable names of the frame types."""
+    assert str(DetectorFrame(instrument="Inst", detector=3, bbox=Box.factory[:5, :4])) == "Inst detector 3"
+    assert str(FocalPlaneFrame(instrument="Inst", unit=u.mm)) == "Inst focal plane"
+    assert str(FieldAngleFrame(instrument="Inst")) == "Inst field angle"
+    assert str(TractFrame(skymap="SkyMap", tract=42, bbox=Box.factory[:5, :4])) == "SkyMap[42]"
+    assert str(GeneralFrame(unit=u.pix)) == "general coordinates"
+    assert str(ICRS) == "ICRS"
 
 
 def test_identity() -> None:
