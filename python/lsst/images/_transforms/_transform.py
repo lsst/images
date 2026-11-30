@@ -42,10 +42,17 @@ if TYPE_CHECKING:
         type LegacyTransform = Any  # type: ignore[no-redef]
 
 # These pre-python-3.12 declaration are needed by Sphinx (probably the
-# autodoc-typehints plugin.
+# autodoc-typehints plugin).
 I = TypeVar("I", bound=Frame)  # noqa: E741
 O = TypeVar("O", bound=Frame)  # noqa: E741
 P = TypeVar("P", bound=pydantic.BaseModel)
+
+
+# An Euler rotation that rotates the WcsMap native output (whose +z axis points
+# at the tangent point) into the spherical frame Transform.sky_rotation
+# expects, where the input (0, 0) lands at the pointing and a zero position
+# angle puts north along +y and east along +x.
+_GNOMONIC_NATIVE_ROTATION = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])
 
 
 class TransformCompositionError(RuntimeError):
@@ -83,6 +90,10 @@ class Transform[I: Frame, O: Frame](DescribableMixin):
     - `then` composes two transforms;
     - `identity` constructs a trivial transform that does nothing;
     - `affine` contructs an affine transform from a 2x2 or 3x3 matrix;
+    - `gnomonic` constructs a gnomonic (i.e. FITS TAN) projection from a
+      Euclidean frame onto a spherical frame;
+    - `sky_rotation` rotates the celestial sphere so that an arbitrary
+      spherical frame's origin lands at a pointing on ICRS;
     - `inverted` returns the inverse of a transform;
     - `from_legacy` converts an `lsst.afw.geom.Transform` instance.
 
@@ -223,6 +234,40 @@ class Transform[I: Frame, O: Frame](DescribableMixin):
             return Transform(in_frame, out_frame, linear.then(shift))
         else:
             raise ValueError("Affine transform array must be 2x2 or 3x3.")
+
+    @staticmethod
+    def gnomonic(in_frame: I, out_frame: O, scale: u.Quantity) -> Transform[I, O]:
+        """Make a gnomonic (i.e. FITS TAN) projection that maps the origin of
+        a Euclidean frame to the origin of a spherical frame with no rotation.
+
+        Parameters
+        ----------
+        in_frame
+            Euclidean coordinate frame for the input points to the forward
+            transform.
+        out_frame
+            Spherical coordinate frame for the output points from the forward
+            transform.
+        scale
+            Angular size on the output frame of unit steps on the input frame,
+            at the origin.  May have angular units or angular units divided by
+            ``in_frame.unit``.
+        """
+        if out_frame.unit != u.radian:
+            raise u.UnitConversionError("Output frame must have 'radian' units.")
+        try:
+            rad_scale = scale.to_value(u.radian)
+        except u.UnitConversionError:
+            rad_scale = scale.to_value(u.radian / in_frame.unit)
+        return Transform(
+            in_frame,
+            out_frame,
+            astshim.ZoomMap(2, rad_scale)
+            .then(astshim.WcsMap(2, astshim.TAN, 1, 2).inverted())
+            .then(astshim.SphMap().inverted())
+            .then(astshim.MatrixMap(_GNOMONIC_NATIVE_ROTATION))
+            .then(astshim.SphMap()),
+        )
 
     @staticmethod
     def sky_rotation(

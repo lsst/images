@@ -40,6 +40,8 @@ from lsst.images.tests import (
     DP2_VISIT_DETECTOR_DATA_ID,
     RoundtripJson,
     assert_values_equal,
+    check_astropy_wcs_interface,
+    check_projection,
     check_transform,
     compare_sky_projection_to_legacy_wcs,
     make_random_sky_projection,
@@ -300,6 +302,103 @@ def test_sky_rotation_arguments() -> None:
     )
     point = XY(0.05, -0.02)
     assert_values_equal(in_degrees.apply_forward(point), in_radians.apply_forward(point), atol=1.0e-14)
+
+
+def _gnomonic_fits_header(
+    point: SkyCoord,
+    scale: u.Quantity,
+    rotation: u.Quantity | None = None,
+) -> dict[str, float | str]:
+    """Build the FITS TAN WCS header equivalent to ``SkyProjection.gnomonic``.
+
+    The header mirrors what ``gnomonic`` promises: tangent point at
+    ``(0, 0)``, east along ``+x``, north along ``+y``.  FITS spells the
+    rotation as ``CROTA2``, the angle from the pixel ``y`` axis toward the
+    north pole, which for positive ``CDELT2`` is the negative of the
+    position angle of the ``y`` axis that ``gnomonic``'s ``rotation`` names
+    (verified against the CD matrices wcslib and Starlink AST build from
+    the keyword).
+    """
+    header: dict[str, float | str] = {
+        "CTYPE1": "RA---TAN",
+        "CTYPE2": "DEC--TAN",
+        "CRPIX1": 1.0,
+        "CRPIX2": 1.0,
+        "CRVAL1": point.icrs.ra.deg,
+        "CRVAL2": point.icrs.dec.deg,
+        "CDELT1": scale.to_value(u.deg),
+        "CDELT2": scale.to_value(u.deg),
+        "RADESYS": "ICRS",
+    }
+    if rotation is not None:
+        header["CROTA2"] = -rotation.to_value(u.deg)
+    return header
+
+
+def test_gnomonic_scale_units() -> None:
+    """Test that ``Transform.gnomonic`` accepts the scale as an angle or an
+    angle per input-frame unit, and rejects incompatible units.
+    """
+    pixel_frame = GeneralFrame(unit=u.pix)
+    tangent_frame = GeneralFrame(unit=u.rad)
+    by_angle = Transform.gnomonic(pixel_frame, tangent_frame, 0.1 * u.arcsec)
+    assert by_angle == Transform.gnomonic(pixel_frame, tangent_frame, 0.1 * u.arcsec / u.pix)
+    assert by_angle == Transform.gnomonic(pixel_frame, tangent_frame, 0.1 / 3600.0 * u.deg / u.pix)
+    with pytest.raises(u.UnitConversionError):
+        Transform.gnomonic(pixel_frame, GeneralFrame(unit=u.deg), 0.1 * u.arcsec)
+    with pytest.raises(u.UnitConversionError):
+        Transform.gnomonic(pixel_frame, tangent_frame, 1.0 * u.pix)
+
+
+@pytest.mark.parametrize(
+    ("ra", "dec", "scale", "rotation"),
+    [
+        (12.34, -27.5, 0.1 * u.arcsec, 0.0 * u.deg),
+        (190.2, 61.2, 0.4 * u.arcsec, 30.0 * u.deg),  # meridian convergence
+        (359.95, -0.02, 0.05 * u.arcsec, -90.0 * u.deg),  # near the right ascension wrap
+        (250.7, 4.3, 0.2 * u.arcsec, 187.31 * u.deg),  # rotation beyond 180 degrees
+        (42.5, 89.99, 0.4 * u.arcsec, 120.0 * u.deg),  # near the pole
+    ],
+)
+def test_sky_projection_gnomonic_matches_fits_wcs(
+    ra: float, dec: float, scale: u.Quantity, rotation: u.Quantity
+) -> None:
+    """Test `SkyProjection.gnomonic` against and Astropy FITS WCS.
+
+    This also covers `Transform.gnomonic.`
+    """
+    pixel_frame = GeneralFrame(unit=u.pix)
+    point = SkyCoord(ra=ra, dec=dec, unit="deg", frame="icrs")
+    x = np.linspace(-2000.0, 2000.0, 17)
+    y = np.linspace(-1500.0, 1500.0, 13)
+    xx, yy = np.meshgrid(x, y)
+    pixel_xy = XY(x=xx.ravel(), y=yy.ravel())
+    wcs = astropy.wcs.WCS(_gnomonic_fits_header(point, scale, rotation=rotation))
+    ra_ref, dec_ref = wcs.all_pix2world(pixel_xy.x, pixel_xy.y, 0)
+    sky_coords = SkyCoord(ra_ref, dec_ref, unit="deg", frame="icrs")
+    actual = SkyProjection.gnomonic(point, scale, pixel_frame, rotation=rotation)
+    check_projection(actual, pixel_xy, sky_coords, pixel_frame, pixel_atol=1e-8)
+    # Also try with a non-ICRS reference point.
+    check_projection(
+        SkyProjection.gnomonic(point.galactic, scale, pixel_frame, rotation=rotation),
+        pixel_xy,
+        sky_coords,
+        pixel_frame,
+        pixel_atol=1e-8,
+    )
+    # The projection also remains exactly representable as a FITS TAN WCS.
+    # as_fits_wcs places CRPIX at the bounding box's array origin, so the
+    # exported WCS is compared in array coordinates.
+    bbox = Box.factory[-2000:2001, -1500:1501]
+    fits_wcs = actual.as_fits_wcs(bbox)
+    assert fits_wcs is not None
+    assert list(fits_wcs.wcs.ctype) == ["RA---TAN", "DEC--TAN"]
+    check_astropy_wcs_interface(
+        fits_wcs,
+        XY(x=pixel_xy.x - bbox.x.start, y=pixel_xy.y - bbox.y.start),
+        sky_coords,
+        pixel_atol=1e-8,
+    )
 
 
 def test_fits_wcs_projection_to_legacy() -> None:
