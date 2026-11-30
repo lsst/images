@@ -134,6 +134,9 @@ class DetectorFrame(pydantic.BaseModel, DescribableMixin, frozen=True):
         """
         return u.pix
 
+    def __str__(self) -> str:
+        return f"{self.instrument} detector {self.detector}"
+
     def standardize_x[T: float | np.ndarray](self, x: T) -> T:
         """Coerce ``x`` coordinates into their standard range.
 
@@ -195,6 +198,9 @@ class FocalPlaneFrame(pydantic.BaseModel, DescribableMixin, frozen=True):
     frame_type: Literal["FOCAL_PLANE"] = pydantic.Field(
         default="FOCAL_PLANE", description="Discriminator for the frame type."
     )
+
+    def __str__(self) -> str:
+        return f"{self.instrument} focal plane"
 
     def standardize_x[T: float | np.ndarray](self, x: T) -> T:
         """Coerce ``x`` coordinates into their standard range.
@@ -270,6 +276,9 @@ class FieldAngleFrame(pydantic.BaseModel, DescribableMixin, frozen=True):
         """
         return u.rad
 
+    def __str__(self) -> str:
+        return f"{self.instrument} field angle"
+
     def standardize_x[T: float | np.ndarray](self, x: T) -> T:
         """Coerce ``x`` coordinates into their standard range.
 
@@ -334,6 +343,10 @@ class TractFrame(pydantic.BaseModel, DescribableMixin, frozen=True):
         """
         return u.pix
 
+    def __str__(self) -> str:
+        """Return a short human-readable name for this frame."""
+        return f"{self.skymap}[{self.tract}]"
+
     def standardize_x[T: float | np.ndarray](self, x: T) -> T:
         """Coerce ``x`` coordinates into their standard range.
 
@@ -386,6 +399,9 @@ class GeneralFrame(pydantic.BaseModel, DescribableMixin, frozen=True):
     frame_type: Literal["GENERAL"] = pydantic.Field(
         default="GENERAL", description="Discriminator for the frame type."
     )
+
+    def __str__(self) -> str:
+        return "general coordinates"
 
     def standardize_x[T: float | np.ndarray](self, x: T) -> T:
         """Coerce ``x`` coordinates into their standard range.
