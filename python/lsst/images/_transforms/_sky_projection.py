@@ -32,7 +32,7 @@ from ..describe import DescribableMixin, DescribeOptions, FieldRole, Report, Rep
 from ..serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
 from ..utils import is_none
 from . import _ast as astshim
-from ._frames import Frame, SkyFrame
+from ._frames import Frame, GeneralFrame, SkyFrame
 from ._transform import Transform, TransformSerializationModel, _ast_apply
 
 if TYPE_CHECKING:
@@ -258,6 +258,33 @@ class SkyProjection[F: Frame](DescribableMixin):
             )
         current_frame.system = "ICRS"
         return SkyProjection(Transform(pixel_frame, SkyFrame.ICRS, ast_frame_set, in_bounds=pixel_bounds))
+
+    @staticmethod
+    def gnomonic(
+        point: SkyCoord,
+        scale: u.Quantity,
+        pixel_frame: F,
+        rotation: u.Quantity = 0.0 * u.deg,
+    ) -> SkyProjection[F]:
+        """Make a gnomonic (i.e. FITS TAN) projection aligned to RA/dec.
+
+        Parameters
+        ----------
+        point
+            Projection reference point, in any astropy sky frame, mapped to
+            pixel ``(0, 0)``.
+        scale
+            Pixel scale in angular units.
+        pixel_frame
+            Coordinate frame for the pixel grid.
+        rotation
+            Position angle of the pixel ``y`` axis, measured from North
+            toward East.
+        """
+        tangent_frame = GeneralFrame(unit=u.rad)
+        tangent_projection = Transform.gnomonic(pixel_frame, tangent_frame, scale)
+        sky_rotation = Transform.sky_rotation(tangent_frame, pointing=point, rotation=rotation)
+        return SkyProjection(tangent_projection.then(sky_rotation))
 
     @property
     def pixel_frame(self) -> F:
