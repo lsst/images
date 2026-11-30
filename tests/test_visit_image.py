@@ -15,6 +15,7 @@ import dataclasses
 import math
 import os
 import warnings
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Literal
 
@@ -396,6 +397,17 @@ def test_copy_and_slice(visit_image_components: dict[str, Any]) -> None:
     # Check bounds.
     assert copy.bounds is c["polygon"]
     assert subvisit.bounds == subvisit.bbox  # original polygon wholly encloses subvisit.bbox
+
+
+def test_deepcopy(visit_image_components: dict[str, Any]) -> None:
+    """Verify that a deepcopy looks like a copy"""
+    c = visit_image_components
+    visit_image = make_visit_image(c)
+    dcopy = deepcopy(visit_image)
+    dcopy.image.array[0, 0] = 55.0
+    assert visit_image.image.array[0, 0] == 42.0
+    assert dcopy.psf is visit_image.psf
+    assert dcopy.image.array[0, 0] == 55.0
 
 
 def test_obs_info(visit_image_components: dict[str, Any]) -> None:
