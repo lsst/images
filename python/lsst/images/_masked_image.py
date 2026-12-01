@@ -630,9 +630,11 @@ class MaskedImageSerializationModel[P: pydantic.BaseModel](ArchiveTree):
         # multithreaded reading can read them at the same time.
         arrays = [self.image.array_model, *self.mask.data, self.variance.array_model]
         with archive.make_executor(arrays, subset=bbox is not None) as executor:
-            image = executor.submit(self.image.deserialize, archive, bbox=bbox)
-            mask = executor.submit(self.mask.deserialize, archive, bbox=bbox)
-            variance = executor.submit(self.variance.deserialize, archive, bbox=bbox)
+            image = executor.submit([self.image.array_model], self.image.deserialize, archive, bbox=bbox)
+            mask = executor.submit(self.mask.data, self.mask.deserialize, archive, bbox=bbox)
+            variance = executor.submit(
+                [self.variance.array_model], self.variance.deserialize, archive, bbox=bbox
+            )
         sky_projection = self.sky_projection.deserialize(archive) if self.sky_projection is not None else None
         return MaskedImage(
             image.result(), mask=mask.result(), variance=variance.result(), sky_projection=sky_projection

@@ -23,7 +23,6 @@ import math
 import os
 import threading
 from collections.abc import Callable, Iterable, Iterator
-from concurrent.futures import Executor, ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import cached_property
 from types import EllipsisType
@@ -41,6 +40,7 @@ from ..serialization import (
     ArchiveInfo,
     ArchiveReadError,
     ArchiveTree,
+    ArrayReadExecutor,
     ArrayReferenceModel,
     InlineArrayModel,
     InputArchive,
@@ -127,6 +127,15 @@ and `_MIN_THREADED_TILE_SIZE` a second thread made reading whole arrays 15 to
 20 percent faster and a third gained nothing more, while reading subimages
 in threads was slower.  For smaller tiles reading in threads was always
 slower.
+"""
+
+_MAX_THREADS = 5
+"""The most threads that arrays are read in.
+
+Reading one file should not take over a machine that may be running other
+readers at the same time.  The cap is fixed rather than taken from the number
+of CPUs because `os.cpu_count` reports the CPUs of the host, not the share
+given to a container such as a Kubernetes pod.
 """
 
 
@@ -461,38 +470,34 @@ class FitsInputArchive(InputArchive[PointerModel]):
 
     def make_executor(
         self, arrays: Iterable[ArrayReferenceModel | InlineArrayModel], *, subset: bool = False
-    ) -> Executor:
+    ) -> ArrayReadExecutor:
         # Docstring inherited.
         arrays = list(arrays)
-        if self._multithreaded and (max_workers := self._count_useful_threads(arrays, subset)) > 1:
-            return ThreadPoolExecutor(max_workers=max_workers)
-        return super().make_executor(arrays, subset=subset)
-
-    def _count_useful_threads(
-        self, arrays: list[ArrayReferenceModel | InlineArrayModel], subset: bool
-    ) -> int:
-        """Return the number of threads expected to read the given arrays
-        fastest, which is one if they are best read in turn.
-
-        Only decompression runs in parallel, so more than one thread needs at
-        least two compressed arrays, and the number then depends on the
-        smallest compression tile among them.
-        """
-        tile_sizes = []
+        if not self._multithreaded:
+            return super().make_executor(arrays, subset=subset)
+        # Only decompression runs in parallel, so only compressed arrays are
+        # worth a thread, and only if their tiles are large enough.
+        large_tiles: set[str | int] = set()
+        medium_tiles: set[str | int] = set()
         for model in arrays:
-            if isinstance(model, ArrayReferenceModel):
-                _, reader = self._get_source_reader(model.source, is_table=False)
-                if (tile_size := reader.tile_size) is not None:
-                    tile_sizes.append(tile_size)
-        if len(tile_sizes) < 2:
-            return 1
-        if min(tile_sizes) >= _MIN_THREADED_TILE_SIZE:
-            # A thread for each array; one is only started when a task needs
-            # it.
-            return len(arrays)
-        if min(tile_sizes) >= _MIN_TWO_THREAD_TILE_SIZE and not subset:
-            return 2
-        return 1
+            if not isinstance(model, ArrayReferenceModel):
+                continue
+            _, reader = self._get_source_reader(model.source, is_table=False)
+            if (tile_size := reader.tile_size) is None:
+                continue
+            if tile_size >= _MIN_THREADED_TILE_SIZE:
+                large_tiles.add(model.source)
+            elif tile_size >= _MIN_TWO_THREAD_TILE_SIZE and not subset:
+                medium_tiles.add(model.source)
+        threaded = large_tiles | medium_tiles
+        if len(threaded) < 2:
+            return super().make_executor(arrays, subset=subset)
+        # A thread for each array, started only when a task needs it, up to a
+        # limit, unless arrays in medium-sized tiles limit the useful number
+        # to two.
+        return ArrayReadExecutor(
+            threaded, max_workers=2 if medium_tiles else min(len(threaded), _MAX_THREADS)
+        )
 
     def _get_source_reader(self, source: str | int, is_table: bool) -> tuple[ExtensionKey, _ExtensionReader]:
         """Get a reader for the extension referenced by a serialiation model's
