@@ -560,6 +560,35 @@ class VisitImage(MaskedImage):
             )
         )
 
+    def apply_background(self, name: str | None) -> None:
+        """Subtract the background with the given name, modifying the image
+        in place.
+
+        If ``name`` is `None`, restore the original background.
+
+        Parameters
+        ----------
+        name
+            Name of the background to subtract, or `None` to restore the
+            original background.
+
+        Notes
+        -----
+        This handles background models that are either in the same units as
+        the image or in units accessible via `photometric_scaling` (by scaling
+        the background automatically).
+        """
+        adjustment = self._backgrounds._render_adjustment(
+            name,
+            bbox=self.bbox,
+            unit=self.unit,
+            dtype=self.image.array.dtype,
+            photometric_scaling=self.photometric_scaling,
+        )
+        if adjustment is not None:
+            self.image.quantity += adjustment.quantity
+        self._backgrounds._subtracted = name
+
     def serialize(self, archive: OutputArchive[Any]) -> VisitImageSerializationModel[Any]:
         return self._serialize_impl(VisitImageSerializationModel, archive)
 
