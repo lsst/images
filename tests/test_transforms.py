@@ -437,7 +437,7 @@ def test_detector_wcs(legacy_detector_wcs: dict[str, Any]) -> None:
 
 
 def test_detector_wcs_full_bbox(legacy_detector_wcs: dict[str, Any]) -> None:
-    """Test that a from_legacy sky projection matchesthe legacy WCS over the
+    """Test that a from_legacy sky projection matches the legacy WCS over the
     whole detector bbox, not just a subregion away from the origin.
 
     We use a smaller box in most other tests for performance reasons, but this
