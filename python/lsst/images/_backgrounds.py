@@ -17,13 +17,14 @@ import sys
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, ClassVar, cast, final
 
+import astropy.units
 import numpy as np
 import pydantic
 
 from ._geom import Box
 from ._image import Image
 from .describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField
-from .fields import Field, FieldSerializationModel
+from .fields import Field, FieldSerializationModel, compute_unit_conversion_scaling
 from .serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
 
 _SUBTRACTED = "[SUBTRACTED]"
@@ -137,7 +138,13 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
             self._subtracted = name
 
     def _render_adjustment(
-        self, name: str | None, bbox: Box, *, dtype: np.typing.DTypeLike = np.float32
+        self,
+        name: str | None,
+        bbox: Box,
+        unit: astropy.units.UnitBase,
+        *,
+        dtype: np.typing.DTypeLike = np.float32,
+        photometric_scaling: Field | None = None,
     ) -> Image | None:
         """Return an image of the background adjustment to add to an image
         whose currently subtracted background is `subtracted` and whose new
@@ -150,24 +157,52 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
             original background.
         bbox
             Bounding box of the image in which the background is rendered.
+        unit
+            Target units of the adjustment image.
         dtype
             Numpy data type for the rendered image.
+        photometric_scaling
+            A field that can be used to map backgrounds to different units.
         """
         current_bg = self.subtracted
         if current_bg is not None and name == current_bg.name:
             return None
-        adjustment: Image | None = None
+        adjustment: np.ndarray | None = None
+        factor: np.ndarray | float | None = None
         if current_bg is not None:
-            adjustment = current_bg.field.render(bbox, dtype=dtype)
+            adjustment = current_bg.field.render(bbox, dtype=dtype).array
+            if (
+                factor := compute_unit_conversion_scaling(
+                    current_bg.field.unit,
+                    unit,
+                    photometric_scaling,
+                    bbox=bbox,
+                    dtype=dtype,
+                )
+            ) is not None:
+                adjustment *= factor
         if name is not None:
             new_bg = self[name]
-            new_values = new_bg.field.render(bbox, dtype=dtype)
+            readjustment = new_bg.field.render(bbox, dtype=dtype).array
+            if new_bg.field.unit != unit:
+                if current_bg is None or new_bg.field.unit != current_bg.field.unit:
+                    factor = compute_unit_conversion_scaling(
+                        new_bg.field.unit,
+                        unit,
+                        photometric_scaling,
+                        bbox=bbox,
+                        dtype=dtype,
+                    )
+                if factor is not None:
+                    readjustment *= factor
             if adjustment is None:
-                adjustment = new_values
-                adjustment.array *= -1
+                adjustment = readjustment
+                adjustment *= -1
             else:
-                adjustment.quantity -= new_values.quantity
-        return adjustment
+                adjustment -= readjustment
+        if adjustment is None:
+            return None
+        return Image(adjustment, bbox=bbox, unit=unit)
 
     def _describe(self, options: DescribeOptions = DescribeOptions(), /) -> Report:
         """Return a `Report` describing this background map.

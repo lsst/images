@@ -386,9 +386,9 @@ class CellCoadd(MaskedImage):
             Name of the background to subtract, or `None` to restore the
             original background.
         """
-        adjustment = self._backgrounds._render_adjustment(name, bbox=self.bbox, dtype=self.image.array.dtype)
-        # Attempt the subtraction before we change _subtracted state, in case
-        # the units don't work.
+        adjustment = self._backgrounds._render_adjustment(
+            name, bbox=self.bbox, unit=self.unit, dtype=self.image.array.dtype
+        )
         if adjustment is not None:
             self.image.quantity += adjustment.quantity
         self._backgrounds._subtracted = name
