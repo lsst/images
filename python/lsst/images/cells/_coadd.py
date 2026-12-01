@@ -386,24 +386,11 @@ class CellCoadd(MaskedImage):
             Name of the background to subtract, or `None` to restore the
             original background.
         """
-        current_bg = self.backgrounds.subtracted
-        if current_bg is not None and name == current_bg.name:
-            return
-
-        adjustment: astropy.units.Quantity | None = None
-        if current_bg is not None:
-            adjustment = current_bg.field.render(self.bbox, dtype=self.image.array.dtype).quantity
-        if name is not None:
-            new_bg = self.backgrounds[name]
-            new_values = new_bg.field.render(self.bbox, dtype=self.image.array.dtype).quantity
-            adjustment = -new_values if adjustment is None else adjustment - new_values
-
-        # Resolve and render every model before changing either pixels or
-        # state.  Computing one combined adjustment also ensures a failed unit
-        # conversion cannot leave a previously subtracted background restored
-        # while the map still says it is subtracted.
+        adjustment = self._backgrounds._render_adjustment(name, bbox=self.bbox, dtype=self.image.array.dtype)
+        # Attempt the subtraction before we change _subtracted state, in case
+        # the units don't work.
         if adjustment is not None:
-            self.image.quantity += adjustment
+            self.image.quantity += adjustment.quantity
         self._backgrounds._subtracted = name
 
     def serialize(self, archive: OutputArchive[Any]) -> CellCoaddSerializationModel:

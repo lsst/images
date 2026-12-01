@@ -17,8 +17,11 @@ import sys
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, ClassVar, cast, final
 
+import numpy as np
 import pydantic
 
+from ._geom import Box
+from ._image import Image
 from .describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField
 from .fields import Field, FieldSerializationModel
 from .serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
@@ -132,6 +135,39 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
         self._backgrounds[name] = Background(name, field, description)
         if is_subtracted:
             self._subtracted = name
+
+    def _render_adjustment(
+        self, name: str | None, bbox: Box, *, dtype: np.typing.DTypeLike = np.float32
+    ) -> Image | None:
+        """Return an image of the background adjustment to add to an image
+        whose currently subtracted background is `subtracted` and whose new
+        subtracted background is given by ``name``.
+
+        Parameters
+        ----------
+        name
+            Name of the background to subtract, or `None` to restore the
+            original background.
+        bbox
+            Bounding box of the image in which the background is rendered.
+        dtype
+            Numpy data type for the rendered image.
+        """
+        current_bg = self.subtracted
+        if current_bg is not None and name == current_bg.name:
+            return None
+        adjustment: Image | None = None
+        if current_bg is not None:
+            adjustment = current_bg.field.render(bbox, dtype=dtype)
+        if name is not None:
+            new_bg = self[name]
+            new_values = new_bg.field.render(bbox, dtype=dtype)
+            if adjustment is None:
+                adjustment = new_values
+                adjustment.array *= -1
+            else:
+                adjustment.quantity -= new_values.quantity
+        return adjustment
 
     def _describe(self, options: DescribeOptions = DescribeOptions(), /) -> Report:
         """Return a `Report` describing this background map.
