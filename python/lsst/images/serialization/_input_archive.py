@@ -11,13 +11,16 @@
 
 from __future__ import annotations
 
-__all__ = ("ArchiveInfo", "DetachedArchive", "InputArchive")
+__all__ = ("ArchiveInfo", "ArrayReadExecutor", "DetachedArchive", "InputArchive")
 
+import functools
+import threading
 from abc import ABC, abstractmethod
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager
-from types import EllipsisType
-from typing import IO, TYPE_CHECKING, Any, TypeVar
+from types import EllipsisType, TracebackType
+from typing import IO, TYPE_CHECKING, Any, Self, TypeVar
 
 import astropy.io.fits
 import astropy.table
@@ -111,6 +114,138 @@ class ArchiveInfo(pydantic.BaseModel, frozen=True):
         )
 
 
+class _DeferredFuture[R](Future[R]):
+    """A future for a task that runs in the calling thread when its
+    executor's block exits, or earlier in whichever thread first asks for its
+    outcome.
+
+    Parameters
+    ----------
+    call
+        Callable that runs the task.
+    """
+
+    def __init__(self, call: Callable[[], R]) -> None:
+        super().__init__()
+        self._call = call
+        self._run_lock = threading.Lock()
+
+    def run(self) -> None:
+        """Run the task in this thread, unless it has already run or been
+        cancelled.
+        """
+        with self._run_lock:
+            if self.done() or not self.set_running_or_notify_cancel():
+                return
+            try:
+                result = self._call()
+            except BaseException as exc:
+                self.set_exception(exc)
+                if not isinstance(exc, Exception):
+                    raise
+            else:
+                self.set_result(result)
+
+    def result(self, timeout: float | None = None) -> R:
+        self.run()
+        return super().result(timeout)
+
+    def exception(self, timeout: float | None = None) -> BaseException | None:
+        self.run()
+        return super().exception(timeout)
+
+
+class ArrayReadExecutor:
+    """Runs tasks that read arrays from an input archive, in threads where
+    the archive expects that to be faster.
+
+    Instances are returned by `InputArchive.make_executor`, and are used as
+    context managers so that every task has finished when the block exits.
+
+    Parameters
+    ----------
+    threaded_sources
+        The ``source`` of each array whose reads may run in a thread.
+    max_workers
+        The most threads to run tasks in.  Every task runs in the calling
+        thread if this is less than two.
+
+    Notes
+    -----
+    A task runs in a thread only if every array it reads is one of
+    ``threaded_sources``.  Every other task runs in the calling thread when
+    the block exits, after the threaded tasks have finished, so that it does
+    not compete with them for the GIL.  Asking for the result of such a task
+    before then runs it at once, in the thread that asks.  If the block
+    raises, tasks that have not started are cancelled.
+    """
+
+    def __init__(self, threaded_sources: Collection[str | int] = (), max_workers: int = 1) -> None:
+        self._threaded_sources = frozenset(threaded_sources)
+        self._pool = (
+            ThreadPoolExecutor(max_workers=max_workers)
+            if self._threaded_sources and max_workers > 1
+            else None
+        )
+        self._deferred: list[_DeferredFuture[Any]] = []
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        if self._pool is not None:
+            self._pool.shutdown(wait=True, cancel_futures=exc_type is not None)
+        for future in self._deferred:
+            if exc_type is None:
+                future.run()
+            else:
+                future.cancel()
+
+    def submit[**A, R](
+        self,
+        arrays: Iterable[ArrayReferenceModel | InlineArrayModel],
+        fn: Callable[A, R],
+        /,
+        *args: A.args,
+        **kwargs: A.kwargs,
+    ) -> Future[R]:
+        """Submit a task that reads arrays.
+
+        Parameters
+        ----------
+        arrays
+            Models of every array that the task reads.
+        fn
+            Callable that runs the task.
+        *args
+            Positional arguments for ``fn``.
+        **kwargs
+            Keyword arguments for ``fn``.
+
+        Returns
+        -------
+        `concurrent.futures.Future`
+            The task's eventual result.  The future of a task that runs in
+            the calling thread is not done until its result or exception is
+            asked for, or the block exits, so inside the block it must not be
+            waited for with `concurrent.futures.wait`,
+            `~concurrent.futures.as_completed` or a done callback, and a
+            timeout passed to its ``result`` or ``exception`` does not limit
+            how long the task takes.
+        """
+        sources = [model.source if isinstance(model, ArrayReferenceModel) else None for model in arrays]
+        if self._pool is not None and sources and all(s in self._threaded_sources for s in sources):
+            return self._pool.submit(fn, *args, **kwargs)
+        future: _DeferredFuture[R] = _DeferredFuture(functools.partial(fn, *args, **kwargs))
+        self._deferred.append(future)
+        return future
+
+
 class InputArchive[P: pydantic.BaseModel](ABC):
     """Abstract interface for reading from a file format.
 
@@ -146,6 +281,7 @@ class InputArchive[P: pydantic.BaseModel](ABC):
         path: ResourcePathExpression | IO[bytes],
         *,
         partial: bool = True,
+        multithreaded: bool = False,
         **backend_kwargs: Any,
     ) -> AbstractContextManager[tuple[InputArchive[P], ArchiveTree, ArchiveInfo]]:
         """Open ``path``, load and validate its top-level tree, and yield
@@ -159,6 +295,10 @@ class InputArchive[P: pydantic.BaseModel](ABC):
         partial
             Whether the file should be opened for incremental reads or not.
             Can be ignored by a backend where not relevant.
+        multithreaded
+            Whether deserializers may read different parts of the file in
+            separate threads.  Can be ignored by a backend that is not read in
+            threads.
         **backend_kwargs
             Any keyword parameters that should be forwarded to the backend
             open.
@@ -307,6 +447,38 @@ class InputArchive[P: pydantic.BaseModel](ABC):
             round-tripped if it is saved in the same format.
         """
         return None
+
+    def make_executor(
+        self, arrays: Iterable[ArrayReferenceModel | InlineArrayModel], *, subset: bool = False
+    ) -> ArrayReadExecutor:
+        """Return a new executor for tasks that read arrays from this archive.
+
+        Parameters
+        ----------
+        arrays
+            Models of all of the arrays that the tasks will read.
+        subset
+            Whether the tasks will read only part of each array.
+
+        Returns
+        -------
+        `.serialization.ArrayReadExecutor`
+            An executor to use as a context manager, so that every task has
+            finished when the block exits.
+
+        Notes
+        -----
+        A task runs in another thread only if the archive was opened for
+        multithreaded reading, its backend can be read from several threads,
+        and it expects that reading each of the task's arrays at the same
+        time as the others is faster than reading it in turn.  The archive
+        decides this for each array, so an array that is best read in turn
+        does not stop the others being read in threads.
+
+        Tasks that may run at the same time must read different arrays and
+        tables, and must not deserialize pointers.
+        """
+        return ArrayReadExecutor()
 
 
 class DetachedArchive(InputArchive[Any]):

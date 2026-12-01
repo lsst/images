@@ -14,7 +14,7 @@ from __future__ import annotations
 __all__ = ("CellCoadd", "CellCoaddSerializationModel")
 
 import functools
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from types import EllipsisType
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -40,7 +40,13 @@ from .._masked_image import MaskedImage, MaskedImageSerializationModel
 from .._transforms import SkyProjection, SkyProjectionSerializationModel, TractFrame
 from ..describe import DescribeOptions, FieldRole, Report, ReportField
 from ..fields import BaseField, field_from_legacy_photo_calib
-from ..serialization import InputArchive, InvalidParameterError, OutputArchive
+from ..serialization import (
+    ArrayReferenceModel,
+    InlineArrayModel,
+    InputArchive,
+    InvalidParameterError,
+    OutputArchive,
+)
 from ._aperture_corrections import (
     CellApertureCorrectionMapSerializationModel,
     CellField,
@@ -891,14 +897,31 @@ class CellCoaddSerializationModel[P: pydantic.BaseModel](MaskedImageSerializatio
         """
         if kwargs:
             raise InvalidParameterError(f"Unrecognized parameters for CellCoadd: {set(kwargs.keys())}.")
-        masked_image = super().deserialize(archive, bbox=bbox)
+        # The mask fractions, noise realizations and PSF are arrays of their
+        # own, so an archive opened for multithreaded reading can read them at
+        # the same time as the image, mask and variance.
+        reads: dict[
+            tuple[str | int, ...], tuple[list[ArrayReferenceModel | InlineArrayModel], Callable[[], Any]]
+        ] = {}
+        for name, image_model in self.mask_fractions.items():
+            reads["mask_fractions", name] = (
+                [image_model.array_model],
+                functools.partial(image_model.deserialize, archive, bbox=bbox),
+            )
+        for n, image_model in enumerate(self.noise_realizations):
+            reads["noise_realizations", n] = (
+                [image_model.array_model],
+                functools.partial(image_model.deserialize, archive, bbox=bbox),
+            )
+        reads[("psf",)] = ([self.psf.array], functools.partial(self.psf.deserialize, archive, bbox=bbox))
+        masked_image, results = self._deserialize_planes(archive, bbox=bbox, extra=reads)
         mask_fractions = {
-            k.removeprefix("mask_fractions/"): v.deserialize(archive, bbox=bbox)
-            for k, v in self.mask_fractions.items()
+            name.removeprefix("mask_fractions/"): results["mask_fractions", name]
+            for name in self.mask_fractions
         }
-        noise_realizations = [v.deserialize(archive, bbox=bbox) for v in self.noise_realizations]
+        noise_realizations = [results["noise_realizations", n] for n in range(len(self.noise_realizations))]
+        psf = results[("psf",)]
         sky_projection = self.sky_projection.deserialize(archive)
-        psf = self.psf.deserialize(archive, bbox=bbox)
         aperture_corrections = (
             self.aperture_corrections.deserialize(archive) if self.aperture_corrections is not None else {}
         )

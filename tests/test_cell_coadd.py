@@ -16,6 +16,7 @@ import dataclasses
 import json
 import os
 import pickle
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +36,7 @@ from lsst.images.cells import (
 )
 from lsst.images.describe import DescribeOptions, Report
 from lsst.images.fields import ChebyshevField
-from lsst.images.fits import FitsCompressionOptions
+from lsst.images.fits import FitsCompressionOptions, FitsInputArchive
 from lsst.images.serialization import (
     JsonRef,
     class_for_schema,
@@ -614,6 +615,81 @@ def test_fits_compression(legacy_test_data: _LegacyTestData) -> None:
                 else:
                     assert fits[extname].header["ZCMPTYPE"] == "RICE_1"
                     assert fits[extname].header["ZQUANTIZ"] == "SUBTRACTIVE_DITHER_2"
+
+
+@pytest.mark.parametrize("psf_tile_shape", [None, (1, 1, 5, 5)])
+def test_multithreaded_read_reads_extra_planes_with_masked_image(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    minified_cell_coadd: CellCoadd,
+    psf_tile_shape: tuple[int, ...] | None,
+) -> None:
+    """Verify that a multithreaded read of a FITS file reads a CellCoadd's
+    mask fractions and noise realizations at the same time as its image, mask
+    and variance, and reads its PSF in a thread too only when the PSF is
+    compressed in tiles large enough to be worth one; otherwise the PSF is
+    read in the calling thread after the others.
+    """
+    # The fixture's planes are compressed in tiles of one 6x6 cell, and its
+    # PSF by default in rows of 5 pixels.  These thresholds make the planes
+    # and a PSF in 5x5 tiles, but not one in rows, worth a thread.
+    monkeypatch.setattr("lsst.images.fits._input_archive._MIN_THREADED_TILE_SIZE", 25)
+    monkeypatch.setattr("lsst.images.fits._input_archive._MIN_TWO_THREAD_TILE_SIZE", 25)
+    path = tmp_path / "coadd.fits"
+    compression_options = (
+        {} if psf_tile_shape is None else {"psf": FitsCompressionOptions(tile_shape=psf_tile_shape)}
+    )
+    minified_cell_coadd.write(str(path), compression_options=compression_options)
+
+    # The image, mask, variance, mask fraction and noise realization are five
+    # arrays, which is as many as are ever read at once, so a PSF read in a
+    # thread waits for one of them to finish.
+    reads_at_once = 5
+    lock = threading.Lock()
+    all_started = threading.Event()
+    in_progress = 0
+    most_in_progress = 0
+    psf_read: tuple[int, int] | None = None
+    """The thread that read the PSF, and how many other reads were then in
+    progress.
+    """
+    get_array = FitsInputArchive.get_array
+
+    def tracked_get_array(archive: FitsInputArchive, model: Any, **kwargs: Any) -> np.ndarray:
+        nonlocal in_progress, most_in_progress, psf_read
+        with lock:
+            if model.source == "fits:PSF":
+                psf_read = (threading.get_ident(), in_progress)
+            in_progress += 1
+            most_in_progress = max(most_in_progress, in_progress)
+            if in_progress == reads_at_once:
+                all_started.set()
+        try:
+            # Hold each read back, for a limited time, so that reads made in
+            # different threads are certain to overlap.
+            all_started.wait(timeout=5)
+            return get_array(archive, model, **kwargs)
+        finally:
+            with lock:
+                in_progress -= 1
+
+    monkeypatch.setattr(FitsInputArchive, "get_array", tracked_get_array)
+    result = CellCoadd.read(path, multithreaded=True)
+    assert most_in_progress == reads_at_once
+    if psf_tile_shape is None:
+        assert psf_read == (threading.get_ident(), 0)
+    else:
+        assert psf_read is not None
+        assert psf_read[0] != threading.get_ident()
+    # Compare the arrays that were read directly: assert_cell_coadds_equal
+    # also evaluates the PSFs, which needs lsst.afw.
+    assert_masked_images_equal(result, minified_cell_coadd, expect_view=False)
+    assert result.mask_fractions.keys() == minified_cell_coadd.mask_fractions.keys()
+    for name, written in minified_cell_coadd.mask_fractions.items():
+        assert_images_equal(result.mask_fractions[name], written, expect_view=False)
+    for read, written in zip(result.noise_realizations, minified_cell_coadd.noise_realizations, strict=True):
+        assert_images_equal(read, written, expect_view=False)
+    np.testing.assert_array_equal(result.psf._array, minified_cell_coadd.psf._array)
 
 
 def test_json_roundtrip(legacy_test_data: _LegacyTestData) -> None:
