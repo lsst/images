@@ -245,6 +245,10 @@ class GeneralizedImage(DescribableMixin, ABC):
         """
         raise NotImplementedError()
 
+    def __deepcopy__(self, memo: dict[int, Any]) -> Self:
+        """Return `copy` for generic deepcopy support."""
+        return self.copy()
+
     @classmethod
     def read(cls, path: ResourcePathExpression, **kwargs: Any) -> Self:
         """Read an instance of this class from a file.
