@@ -48,7 +48,13 @@ from .aperture_corrections import (
 )
 from .cameras import Detector, DetectorSerializationModel
 from .describe import DescribeOptions, FieldRole, Report, ReportField
-from .fields import BaseField, Field, FieldSerializationModel, field_from_legacy_photo_calib
+from .fields import (
+    BaseField,
+    Field,
+    FieldSerializationModel,
+    compute_unit_conversion_scaling,
+    field_from_legacy_photo_calib,
+)
 from .fits import FitsOpaqueMetadata, parse_legacy_bunit
 from .psfs import (
     GaussianPointSpreadFunction,
@@ -494,61 +500,45 @@ class VisitImage(MaskedImage):
         """
         if copy not in (True, False, "as-needed"):
             raise TypeError(f"Invalid value for 'copy' parameter: {copy!r}.")
-        if (factor := _get_unit_conversion_factor(self.unit, unit)) is not None:
-            if factor == 1.0:
+        match compute_unit_conversion_scaling(
+            self.unit, unit, self.photometric_scaling, bbox=self.bbox, dtype=self.image.array.dtype
+        ):
+            case None:
                 if copy is True:  # not "as-needed"
                     return self.copy()
                 else:
                     return self[...]
-            elif copy is False:
-                raise astropy.units.UnitConversionError(
-                    f"Units must be converted ({self.unit} -> {unit}), but copy=False."
+            case float() as factor:
+                if copy is False:
+                    raise astropy.units.UnitConversionError(
+                        f"Units must be converted ({self.unit} -> {unit}), but copy=False."
+                    )
+                image = Image(
+                    self._image.array * factor, bbox=self.bbox, sky_projection=self.sky_projection, unit=unit
                 )
-            image = Image(
-                self._image.array * factor, bbox=self.bbox, sky_projection=self.sky_projection, unit=unit
-            )
-            variance = Image(
-                self._variance.array * factor**2,
-                bbox=self.bbox,
-                unit=unit**2,
-            )
-        elif self._photometric_scaling is None:
-            raise astropy.units.UnitConversionError(
-                "VisitImage.photometric_scaling is None, and there "
-                f"is no constant conversion from {self.unit} to {unit}."
-            )
-        else:
-            if copy is False:
-                raise astropy.units.UnitConversionError(
-                    f"Photometric scaling must be applied to go from ={self.unit} to {unit}, but copy=False."
+                variance = Image(
+                    self._variance.array * factor**2,
+                    bbox=self.bbox,
+                    unit=unit**2,
                 )
-            scaling = self._photometric_scaling
-            assert scaling.unit is not None, "Checked at construction."
-            if (constant_factor := _get_unit_conversion_factor(self.unit * scaling.unit, unit)) is not None:
-                if constant_factor != 1.0:
-                    scaling = scaling * constant_factor
-                scaling_array = scaling.render(self.bbox, dtype=self.image.array.dtype).array
-            elif (constant_factor := _get_unit_conversion_factor(self.unit / scaling.unit, unit)) is not None:
-                if constant_factor != 1.0:
-                    scaling = scaling / constant_factor
-                scaling_array = scaling.render(self.bbox, dtype=self.image.array.dtype).array
-                np.true_divide(1.0, scaling_array, out=scaling_array)
-            else:
-                raise astropy.units.UnitConversionError(
-                    f"photometric_scaling with units {scaling.unit} does not "
-                    f"provide a path from {self.unit} to {unit}."
-                )
-            # We needed to allocate a new array to evaluate the scaling field,
-            # and then we need to allocate another to hold its square for the
-            # variance scaling. But then we can multiply those arrays in-place
-            # to get the output image and variance to avoid yet more
-            # allocations (note we can't instead multiply the visit image's
-            # image and variance arrays in place because they might have other
-            # references that are still associated with the old units).
-            image = Image(scaling_array, bbox=self.bbox, unit=unit)
-            variance = Image(np.square(scaling_array), bbox=self.bbox, unit=unit**2)
-            image.array *= self._image.array
-            variance.array *= self._variance.array
+            case np.ndarray() as scaling_array:
+                if copy is False:
+                    raise astropy.units.UnitConversionError(
+                        f"Photometric scaling must be applied to go from ={self.unit} to {unit}, "
+                        "but copy=False."
+                    )
+                # We needed to allocate a new array to evaluate the scaling
+                # field, and then we need to allocate another to hold its
+                # square for the variance scaling. But then we can multiply
+                # those arrays in-place to get the output image and variance to
+                # avoid yet more allocations (note we can't instead multiply
+                # the visit image's image and variance arrays in place because
+                # they might have other references that are still associated
+                # with the old units).
+                image = Image(scaling_array, bbox=self.bbox, unit=unit)
+                variance = Image(np.square(scaling_array), bbox=self.bbox, unit=unit**2)
+                image.array *= self._image.array
+                variance.array *= self._variance.array
         copy_components = copy is True
         return self._transfer_metadata(
             VisitImage(
@@ -1159,12 +1149,3 @@ def _fix_lsstcam_detector_serial(
         with obs_info.edit_copy() as obs_info:
             obs_info.detector_serial = expected
     return obs_info
-
-
-def _get_unit_conversion_factor(
-    original: astropy.units.UnitBase, new: astropy.units.UnitBase
-) -> float | None:
-    try:
-        return original.to(new)
-    except astropy.units.UnitConversionError:
-        return None
