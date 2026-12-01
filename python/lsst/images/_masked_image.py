@@ -14,7 +14,7 @@ from __future__ import annotations
 __all__ = ("MaskedImage", "MaskedImageSerializationModel")
 
 import functools
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
 from types import EllipsisType
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -36,6 +36,8 @@ from ._transforms import Frame, SkyProjection, SkyProjectionSerializationModel
 from .describe import DescribeOptions, FieldRole, Report, ReportField
 from .serialization import (
     ArchiveTree,
+    ArrayReferenceModel,
+    InlineArrayModel,
     InputArchive,
     InvalidParameterError,
     MetadataValue,
@@ -626,19 +628,61 @@ class MaskedImageSerializationModel[P: pydantic.BaseModel](ArchiveTree):
         """
         if kwargs:
             raise InvalidParameterError(f"Unrecognized parameters for MaskedImage: {set(kwargs.keys())}.")
+        masked_image, _ = self._deserialize_planes(archive, bbox=bbox)
+        return masked_image
+
+    def _deserialize_planes[K](
+        self,
+        archive: InputArchive[Any],
+        *,
+        bbox: Box | None = None,
+        extra: Mapping[K, tuple[Sequence[ArrayReferenceModel | InlineArrayModel], Callable[[], Any]]]
+        | None = None,
+    ) -> tuple[MaskedImage, dict[K, Any]]:
+        """Deserialize the masked image, along with extra reads that may run
+        at the same time as the reads of its planes.
+
+        Parameters
+        ----------
+        archive
+            Archive to read from.
+        bbox
+            Bounding box of a subimage to read instead.
+        extra
+            Extra reads, each given as the models of the arrays it reads and
+            a callable, taking no arguments, that returns what it read.  Each
+            must follow the rules for tasks given to
+            `.serialization.InputArchive.make_executor`.
+
+        Returns
+        -------
+        masked_image
+            The deserialized masked image.
+        extra_results
+            What each extra read returned, with the keys of ``extra``.
+        """
+        if extra is None:
+            extra = {}
         # The planes are separate arrays, so an archive opened for
-        # multithreaded reading can read them at the same time.
+        # multithreaded reading can read them, and the arrays of the extra
+        # reads, at the same time.
         arrays = [self.image.array_model, *self.mask.data, self.variance.array_model]
+        for extra_arrays, _ in extra.values():
+            arrays.extend(extra_arrays)
         with archive.make_executor(arrays, subset=bbox is not None) as executor:
             image = executor.submit([self.image.array_model], self.image.deserialize, archive, bbox=bbox)
             mask = executor.submit(self.mask.data, self.mask.deserialize, archive, bbox=bbox)
             variance = executor.submit(
                 [self.variance.array_model], self.variance.deserialize, archive, bbox=bbox
             )
+            extra_futures = {
+                key: executor.submit(read_arrays, read) for key, (read_arrays, read) in extra.items()
+            }
         sky_projection = self.sky_projection.deserialize(archive) if self.sky_projection is not None else None
-        return MaskedImage(
+        masked_image = MaskedImage(
             image.result(), mask=mask.result(), variance=variance.result(), sky_projection=sky_projection
         )._finish_deserialize(self)
+        return masked_image, {key: future.result() for key, future in extra_futures.items()}
 
     def deserialize_component(self, component: str, archive: InputArchive[Any], **kwargs: Any) -> Any:
         if component in ("bbox", "unit") and kwargs:
