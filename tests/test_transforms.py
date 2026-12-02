@@ -900,6 +900,25 @@ def test_sky_projection_astropy_view_repr_str() -> None:
     assert "pixel (0, 0)" in repr(unbounded)
 
 
+def test_sky_projection_astropy_view_pixel_bounds() -> None:
+    """The Astropy view reports its pixel bounds in the same array-local
+    frame as its transforms, not in the frame of the bounding box.
+    """
+    bbox = Box.factory[2850:6150, 14850:18100]
+    sky_projection = _rotated_tan(0.0)
+    view = sky_projection.as_astropy(bbox)
+    assert view.pixel_shape == (3250, 3300)
+    assert view.pixel_bounds == ((0, 3249), (0, 3299))
+    # The first and last pixels named by the bounds are the corners of the
+    # box in the projection's own frame.
+    (x_min, x_max), (y_min, y_max) = view.pixel_bounds
+    corners = view.pixel_to_world([x_min, x_max], [y_min, y_max])
+    expected = sky_projection.pixel_to_sky(x=[bbox.x.min, bbox.x.max], y=[bbox.y.min, bbox.y.max])
+    assert corners.separation(expected).max() < 1 * u.uas
+
+    assert sky_projection.as_astropy().pixel_bounds is None
+
+
 def test_sky_projection_describe_origin_pixel_is_a_last_resort() -> None:
     """The origin pixel appears only when no bounding box can be had.
 
