@@ -23,7 +23,7 @@
         ],
         "datatype": "float64"
       },
-      "unit": null,
+      "unit": "nJy",
       "field_type": "CHEBYSHEV",
       "schema_url": "https://images.lsst.io/schemas/chebyshev_field-1.0.0"
     }

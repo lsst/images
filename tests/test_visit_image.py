@@ -224,12 +224,14 @@ def _make_sum_background_visit_image(components: dict[str, Any], visit_image: Vi
         rng.standard_normal(size=(bin_y.size, bin_x.size)),
         y=bin_y,
         x=bin_x,
+        unit=u.nJy,
     )
     spline_b = SplineField(
         bbox,
         rng.standard_normal(size=(bin_y.size, bin_x.size)),
         y=bin_y,
         x=bin_x,
+        unit=u.nJy,
     )
     sum_field = SumField([spline_a, spline_b])
     bg_map = BackgroundMap()
@@ -1648,7 +1650,7 @@ def test_background_map_describe() -> None:
 
 def test_background_map_with_entries_describe() -> None:
     """BackgroundMap._describe recurses into each background model."""
-    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]))
+    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]), unit=u.nJy)
     bg_map = BackgroundMap(
         [Background("sky", cheby, "Sky model."), Background("fringe", cheby)],
         subtracted="sky",
@@ -1683,7 +1685,7 @@ def test_background_map_with_entries_describe() -> None:
 
 def test_background_map_describe_none_subtracted() -> None:
     """A map with no subtracted background says so rather than being silent."""
-    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]))
+    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]), unit=u.nJy)
     bg_map = BackgroundMap([Background("sky", cheby), Background("fringe", cheby)])
     report = bg_map._describe()
     assert report.summary == "sky, fringe (none subtracted)"
@@ -1695,7 +1697,7 @@ def test_background_map_describe_leads_with_subtracted() -> None:
     """The subtracted background leads the summary wherever it sits in the
     map, and only its child is marked.
     """
-    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]))
+    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]), unit=u.nJy)
     bg_map = BackgroundMap(
         [Background("sky", cheby), Background("skyCorr", cheby)],
         subtracted="skyCorr",
@@ -1708,7 +1710,7 @@ def test_background_map_describe_leads_with_subtracted() -> None:
 
 def test_background_map_describe_brief_skips_children() -> None:
     """A brief background map report keeps the summary but not the models."""
-    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]))
+    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]), unit=u.nJy)
     bg_map = BackgroundMap([Background("sky", cheby)], subtracted="sky")
     report = bg_map._describe(DescribeOptions(brief=True))
     assert report.to_str() == "sky [SUBTRACTED]"

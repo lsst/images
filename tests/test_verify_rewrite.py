@@ -16,6 +16,7 @@ import random
 from pathlib import Path
 from typing import Any
 
+import astropy.units as u
 import numpy as np
 import pytest
 from click.testing import CliRunner
@@ -43,7 +44,7 @@ def _bbox() -> Box:
 
 
 def _constant_background(name: str = "subtracted") -> Background:
-    field = ChebyshevField(_bbox(), np.array([[5.0]]))
+    field = ChebyshevField(_bbox(), np.array([[5.0]]), unit=u.nJy)
     return Background(name=name, field=field, description="test")
 
 
@@ -65,7 +66,7 @@ def test_check_backgrounds_missing_expected_fails() -> None:
 
 def test_check_backgrounds_non_finite_fails() -> None:
     """Check that a non-finite background field fails."""
-    field = ChebyshevField(_bbox(), np.array([[np.nan]]))
+    field = ChebyshevField(_bbox(), np.array([[np.nan]]), unit=u.nJy)
     backgrounds = BackgroundMap([Background(name="subtracted", field=field)], subtracted="subtracted")
     with pytest.raises(AssertionError, match="non-finite"):
         _check_backgrounds(backgrounds, _bbox())

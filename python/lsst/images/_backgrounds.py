@@ -57,7 +57,7 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
     Parameters
     ----------
     backgrounds
-        Background models to include in the map, keyed by their name.
+        Background models to include in the map.  All fields must have units.
     subtracted
         Name of the background that has been subtracted from the image, or
         `None` if no background has been subtracted.
@@ -68,6 +68,8 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
         self._subtracted = subtracted
         if isinstance(self._subtracted, str) and self._subtracted not in self._backgrounds:
             raise KeyError(f"Subtracted background {self._subtracted!r} not present in map.")
+        if unitless := [b.name for b in self._backgrounds.values() if b.field.unit is None]:
+            raise ValueError(f"Background fields {unitless} do not have units.")
 
     @property
     def subtracted(self) -> Background | None:
