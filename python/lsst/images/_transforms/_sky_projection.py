@@ -821,9 +821,11 @@ class SkyProjectionAstropyView(BaseLowLevelWCS, HighLevelWCSMixin):
 
     @property
     def pixel_bounds(self) -> XY[tuple[int, int]] | None:
+        # Pixel coordinates of this view are array indices, so the bounds
+        # start at zero rather than at the bounding box's start.
         if self._bbox is None:
             return None
-        return XY((self._bbox.x.min, self._bbox.x.max), (self._bbox.y.min, self._bbox.y.max))
+        return XY((0, self._bbox.x.size - 1), (0, self._bbox.y.size - 1))
 
     @property
     def pixel_n_dim(self) -> int:
