@@ -774,8 +774,12 @@ def test_read_write(visit_image_components: dict[str, Any]) -> None:
         subbox = Box.factory[8:13, 9:30]
         subimage = roundtrip.get(bbox=subbox)
         assert_masked_images_equal(subimage, visit_image[subbox], expect_view=False)
+        # Make sure the images we read see themselves as owning their data.
+        assert subimage.image.array.flags.owndata
+        assert subimage.image.array.flags.writeable
 
     assert_visit_images_equal(roundtrip.result, visit_image, expect_view=False)
+    assert roundtrip.result.image.array.flags.owndata
     # Check that the round-tripped headers are the same (up to card order).
     assert len(roundtrip.result._opaque_metadata.headers[ExtensionKey()]) == 1
     assert dict(visit_image._opaque_metadata.headers[ExtensionKey()]) == dict(
@@ -943,7 +947,9 @@ def test_apply_background_basic(visit_image_components: dict[str, Any]) -> None:
 
 
 def test_apply_background_subimage(visit_image_components: dict[str, Any]) -> None:
-    """Test subtracting a background model from a subimage."""
+    """Test subtracting a background model from a subimage, and that the view
+    leaves the parent image and its background bookkeeping untouched.
+    """
     visit_image = make_writable_visit_image(visit_image_components)
     visit_image.apply_background(None)
     expected = visit_image.copy()
@@ -954,11 +960,17 @@ def test_apply_background_subimage(visit_image_components: dict[str, Any]) -> No
         visit_image.bbox.y.start + 3 : visit_image.bbox.y.stop - 7,
         visit_image.bbox.x.start + 2 : visit_image.bbox.x.stop - 5,
     ]
+    parent_pixels = visit_image.image.copy()
+    parent_subtracted = visit_image.backgrounds.subtracted
     subimage = visit_image[subbox]
     subimage.apply_background("standard")
     assert subimage.backgrounds.subtracted is not None
     assert subimage.backgrounds.subtracted.name == "standard"
     assert_images_equal(subimage.image, expected.image[subbox])
+    # Subtracting from a view must not write through to the parent's pixels or
+    # flip the parent's subtracted background.
+    assert_images_equal(visit_image.image, parent_pixels)
+    assert visit_image.backgrounds.subtracted is parent_subtracted
 
 
 def test_apply_background_after_bounded_read(visit_image_components: dict[str, Any]) -> None:
@@ -973,9 +985,43 @@ def test_apply_background_after_bounded_read(visit_image_components: dict[str, A
     ]
     with RoundtripFits(visit_image) as roundtrip:
         subimage = roundtrip.get(bbox=subbox)
+        assert subimage.image.array.flags.owndata
         subimage.apply_background("standard")
         assert subimage.image.bbox == subbox
         assert_images_equal(subimage.image, expected.image[subbox])
+
+
+def test_apply_background_after_convert_unit(visit_image_components: dict[str, Any]) -> None:
+    """Converting units reallocates the image plane, so the returned image must
+    own its own background map: subtracting from it must not touch the source.
+    """
+    visit_image = make_writable_visit_image(visit_image_components)
+    visit_image.apply_background(None)
+    converted = visit_image.convert_unit(u.Jy, copy="as-needed")
+    assert converted.image.array is not visit_image.image.array
+    converted.apply_background("standard")
+    assert converted.backgrounds.subtracted is not None
+    assert converted.backgrounds.subtracted.name == "standard"
+    assert visit_image.backgrounds.subtracted is None
+
+
+def test_apply_background_read_only(visit_image_components: dict[str, Any]) -> None:
+    """Subtracting a background from a read-only image copies its plane instead
+    of raising, leaving the original buffer intact.
+    """
+    visit_image = make_writable_visit_image(visit_image_components)
+    visit_image.apply_background(None)
+    visit_image.image.array.flags["WRITEABLE"] = False
+    before = visit_image.image.array.copy()
+    rendered = visit_image.backgrounds["standard"].field.render(
+        visit_image.bbox, dtype=visit_image.image.array.dtype
+    )
+    expected = before - rendered.array
+    visit_image.apply_background("standard")
+    assert visit_image.backgrounds.subtracted is not None
+    assert visit_image.backgrounds.subtracted.name == "standard"
+    assert visit_image.image.array.flags.writeable
+    np.testing.assert_allclose(visit_image.image.array, expected, rtol=1e-5, atol=1e-6)
 
 
 def test_switch_between_same_unit_backgrounds(visit_image_components: dict[str, Any]) -> None:

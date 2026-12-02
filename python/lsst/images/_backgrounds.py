@@ -61,6 +61,13 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
     subtracted
         Name of the background that has been subtracted from the image, or
         `None` if no background has been subtracted.
+
+    Notes
+    -----
+    Any object that holds a `BackgroundMap` and hence uses its `subtracted`
+    property to mark which background was subtracted in its pixels needs to
+    make sure its background map is copied if and only if the affected pixels
+    are copied when constructing a new instance.
     """
 
     def __init__(self, backgrounds: Iterable[Background] = (), subtracted: str | None = None) -> None:

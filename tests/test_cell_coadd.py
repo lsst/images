@@ -514,6 +514,9 @@ def test_roundtrip(legacy_test_data: _LegacyTestData) -> None:
         ]
         subimage = roundtrip.get(bbox=subbox)
         assert_masked_images_equal(subimage, legacy_test_data.cell_coadd[subbox], expect_view=False)
+        # Make sure the images we read see themselves as owning their own data.
+        assert subimage.image.array.flags.owndata
+        assert subimage.image.array.flags.writeable
         with roundtrip.inspect() as fits:
             for extname in ["IMAGE", "MASK", "VARIANCE", "MASK_FRACTIONS/REJECTED"] + [
                 f"NOISE_REALIZATIONS/{n}" for n in range(len(legacy_test_data.cell_coadd.noise_realizations))
@@ -844,12 +847,19 @@ def test_apply_background_subimage(minified_cell_coadd: CellCoadd) -> None:
     ]
     subimage = minified_cell_coadd[subbox]
     original = subimage.image.array.copy()
+    parent_pixels = minified_cell_coadd.image.copy()
+    parent_subtracted = minified_cell_coadd.backgrounds.subtracted
     subimage.apply_background("gradient")
     assert subimage.backgrounds.subtracted is not None
     assert subimage.backgrounds.subtracted.name == "gradient"
     assert subimage.image.bbox == subbox
     expected = field.render(subbox, dtype=subimage.image.array.dtype).array
     assert_values_equal(original - subimage.image.array, expected, atol=1e-5)
+    # Subtracting from a view must not write through to the parent's pixels or
+    # flip the parent's subtracted background.
+    assert not np.may_share_memory(parent_pixels, subimage.image.array)
+    assert_images_equal(minified_cell_coadd.image, parent_pixels)
+    assert minified_cell_coadd.backgrounds.subtracted is parent_subtracted
 
 
 def test_apply_background_strong_exception_safety(

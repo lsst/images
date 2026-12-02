@@ -648,6 +648,10 @@ class ImageSerializationModel[P: pydantic.BaseModel](ArchiveTree):
 
         slices = bbox.slice_within(self.bbox) if bbox is not None else ...
         array = archive.get_array(array_model, strip_header=_strip_header, slices=slices)
+        if not array.flags.owndata:
+            # Some backends return a view of an internal read buffer (a FITS
+            # section slice, inline JSON); copy the pixels.
+            array = array.copy()
         sky_projection = self.sky_projection.deserialize(archive) if self.sky_projection is not None else None
         return Image(
             array,

@@ -385,11 +385,22 @@ class CellCoadd(MaskedImage):
         name
             Name of the background to subtract, or `None` to restore the
             original background.
+
+        Notes
+        -----
+        If the `image` plane array is a view (``image.array.flags.owndata`` is
+        `False`), it is copied before modification along with the background
+        map.  This is not symmetric, however: an image that owns its data will
+        modify any views (and their background maps) when its background is
+        modified.  Read-only images are always copied before being modified.
         """
         adjustment = self._backgrounds._render_adjustment(
             name, bbox=self.bbox, unit=self.unit, dtype=self.image.array.dtype
         )
         if adjustment is not None:
+            if not (self._image.array.flags.owndata and self._image.array.flags.writeable):
+                self._image = self._image.copy()
+                self._backgrounds = self._backgrounds.copy()
             self.image.quantity += adjustment.quantity
         self._backgrounds._subtracted = name
 
