@@ -1,3 +1,43 @@
+lsst-images 30.0.13 (2026-12-03)
+================================
+
+New Features
+------------
+
+- Added VisitImage.apply_background, which allows background models to be
+  subtracted and restored even if they are in different units from the image
+  itself. (`DM-56153 <https://rubinobs.atlassian.net/browse/DM-56153>`_)
+- Added ``DifferenceImageTemplateInput`` and an ``inputs`` field to ``DifferenceImageTemplateInfo``, recording information about each image coadded into a template: its visit, detector, mid-exposure time, coadd weight, and the part of the science image its warp covers.
+  The ``difference_image`` schema is now version 1.3.0; files written with earlier versions read with empty ``inputs``.
+  Added ``Region.dilated_by``, which pads a region by a distance on all sides as ``Box.dilated_by`` does for a box, and ``Region.convex_hull``. (`DM-56879 <https://rubinobs.atlassian.net/browse/DM-56879>`_)
+- Added a ``multithreaded`` option to ``read_archive``, ``open_archive`` and the ``read`` methods of the image classes.
+  When it is set, the image, mask and variance of a ``MaskedImage``, ``VisitImage`` or ``CellCoadd`` in a FITS file can be read and decompressed in separate threads, as can the mask fractions, noise realizations and PSF of a ``CellCoadd``.
+  Arrays compressed in tiles of at least 8000 pixels are each read in a thread of their own, in at most five threads.
+  Arrays in tiles of at least 3000 pixels are read in two threads, and only when they are read whole; arrays in larger tiles read alongside them share those two threads.
+  Everything else, where threads would be slower, is read in the calling thread after the threaded reads have finished, as is everything by default.
+  Reads through the butler formatter are multithreaded. (`DM-57102 <https://rubinobs.atlassian.net/browse/DM-57102>`_)
+
+
+Bug Fixes
+---------
+
+- Fixed an overzealous check in ``CellCoadd.to_legacy_cell_coadd`` that blocked valid conversions. (`DM-56622 <https://rubinobs.atlassian.net/browse/DM-56622>`_)
+- Fixes compatibility with Piff 1.7 by stubbing out support for bandpasses in the serialization model (by requiring them to be `None`, for now). (`DM-56821 <https://rubinobs.atlassian.net/browse/DM-56821>`_)
+- ``DifferenceImageTemplateInfo.from_legacy_psf`` now intersects each coadd with the detector bounding box in the detector frame, so the template ``bounds`` follow a distorted detector edge; previously a sliver along an edge where a patch boundary crossed it could fall outside every template's bounds. (`DM-56879 <https://rubinobs.atlassian.net/browse/DM-56879>`_)
+- Fixed reading arrays from different HDUs of a FITS archive in different threads, which could return the wrong pixels or fail because every HDU is read through the same stream.
+  Decompressing all of an array no longer waits for another thread to finish decompressing a different HDU; only the compressed bytes of each HDU are still read in turn. (`DM-57102 <https://rubinobs.atlassian.net/browse/DM-57102>`_)
+- ``copy.deepcopy`` of any image type now runs its ``copy`` method.
+  Previously a deepcopy of a ``VisitImage`` or similar would fail when reaching anything (such as a PSF) which does not support pickle. (`DM-57286 <https://rubinobs.atlassian.net/browse/DM-57286>`_)
+- ``SkyProjectionAstropyView.pixel_bounds`` (and so the ``astropy_wcs`` of every image type) now reports bounds in the view's array-local pixel coordinates, starting at zero, like the rest of the view. Previously it reported them in the coordinates of the image's bounding box. (`DM-57327 <https://rubinobs.atlassian.net/browse/DM-57327>`_)
+
+
+Performance Enhancement
+-----------------------
+
+- Sped up ``Mask.update``, and so reading masks stored as multiple integer planes, by copying bits in bulk instead of one plane at a time.
+  Reading an LSSTCam visit image is about 2.4x faster. (`DM-57102 <https://rubinobs.atlassian.net/browse/DM-57102>`_)
+
+
 lsst-images v30.0.12 (2026-10-27)
 =================================
 
