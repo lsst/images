@@ -22,9 +22,11 @@ from pathlib import Path
 from types import EllipsisType
 from typing import Any, ClassVar
 
+import astropy
 import astropy.io.fits
 import numpy as np
 import pytest
+from packaging.version import Version
 
 from lsst.images.fits import FitsInputArchive, FitsOutputArchive
 from lsst.images.fits._input_archive import _RangeStreamProxy
@@ -93,6 +95,9 @@ def test_full_read_of_unsigned_array(
     """Verify that reading all of an unsigned integer array, which FITS
     stores as signed integers with an offset, returns the written values.
     """
+    if dtype is np.uint64 and compressed and Version(astropy.__version__) < Version("7.2.1"):
+        # https://github.com/astropy/astropy/pull/19670
+        pytest.skip("astropy < 7.2.1 shifts uint64 values by 2**63 when writing compressed images.")
     largest = np.iinfo(dtype).max
     array = np.array([[0, 1], [largest - 1, largest]], dtype=dtype)
     filename, (model,) = _write_arrays([array], tmp_path, compressed=compressed)
