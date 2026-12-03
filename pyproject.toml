@@ -22,7 +22,7 @@ classifiers = [
 ]
 keywords=["lsst"]
 dependencies = [
-    "astropy >= 7.0",
+    "astropy >= 7.2.1",
     "click >= 8",
     "fsspec",
     "numpy >= 2.0",
