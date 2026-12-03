@@ -42,7 +42,7 @@ Miscellaneous Changes of Minor Interest
 ---------------------------------------
 
 - The minimum supported astropy version is now 7.2.1, since astropy 7.2.0 corrupts unsigned 64-bit integer images when writing them compressed. (`DM-57313 <https://rubinobs.atlassian.net/browse/DM-57313>`_)
-
+- Updated and restructured the "For afw users" user guide page. (`DM-55873 <https://rubinobs.atlassian.net/browse/DM-55873>`_)
 
 lsst-images v30.0.12 (2026-10-27)
 =================================
