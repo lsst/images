@@ -253,17 +253,21 @@ class CameraFrameSet(FrameSet):
         return CameraFrameSetSerializationModel
 
     @classmethod
-    def from_legacy(cls, camera: Any) -> CameraFrameSet:
+    def from_legacy(cls, camera: Any, name: str | None = None) -> CameraFrameSet:
         """Construct a transform from a legacy `lsst.afw.cameraGeom.Camera`.
 
         Parameters
         ----------
         camera
             An `lsst.afw.cameraGeom.Camera` instance to convert.
+        name
+            Instrument name.  Defaults to ``camera.getName()``.
         """
         transform_map = camera.getTransformMap()
         ast_frame_set = transform_map.makeFrameSet(list(camera))
-        return CameraFrameSet("HSC", ast_frame_set)
+        if name is None:
+            name = camera.getName()
+        return CameraFrameSet(name, ast_frame_set)
 
 
 class CameraFrameSetSerializationModel(ArchiveTree):

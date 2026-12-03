@@ -59,6 +59,8 @@ from lsst.images.tests import (
     RoundtripJson,
     RoundtripNdf,
     TemporaryButler,
+    add_gradient_background,
+    assert_images_equal,
     assert_masked_images_equal,
     assert_sky_projections_equal,
     assert_values_equal,
@@ -125,6 +127,11 @@ def visit_image_components() -> dict[str, Any]:
     # polygon is the lower triangle of the image.
     polygon = Polygon(x_vertices=[-0.5, 1023.5, -0.5], y_vertices=[-0.5, -0.5, 1023.5])
     sky_projection = make_random_sky_projection(rng, det_frame, det_frame.bbox)
+    photometric_scaling = ChebyshevField(
+        image.bbox,
+        np.array([[4.0, 0.5, 0.125], [0.25, 0.0625, 0.0], [0.03125, 0.0, 0.0]]),
+        unit=u.nJy / u.electron,
+    )
     return {
         "mask_schema": mask_schema,
         "obs_info": obs_info,
@@ -136,11 +143,15 @@ def visit_image_components() -> dict[str, Any]:
         "variance": variance,
         "polygon": polygon,
         "sky_projection": sky_projection,
+        "photometric_scaling": photometric_scaling,
     }
 
 
 def make_visit_image(components: dict[str, Any]) -> VisitImage:
-    """Construct a new VisitImage with most components populated."""
+    """Construct a new VisitImage with most components populated.
+
+    Use `make_writable_visit_image` for tests that mutate the visit_image.
+    """
     det_frame = components["sky_projection"].pixel_frame
     opaque = FitsOpaqueMetadata()
     hdr = astropy.io.fits.Header()
@@ -163,15 +174,30 @@ def make_visit_image(components: dict[str, Any]) -> VisitImage:
         bounds=components["polygon"],
         aperture_corrections=components["aperture_corrections"],
         band="r",
+        photometric_scaling=components["photometric_scaling"],
     )
-    vi.backgrounds.add(
-        "standard",
-        ChebyshevField(det_frame.bbox, np.array([[2.0]])),
+    add_gradient_background(
+        vi.backgrounds,
+        u.nJy,
+        det_frame.bbox,
+        name="standard",
         description="Background subtracted from the image.",
         is_subtracted=True,
     )
+    add_gradient_background(
+        vi.backgrounds,
+        u.electron,
+        det_frame.bbox,
+        name="instrumental",
+        description="Instrumental background, in detector electrons.",
+    )
     vi._opaque_metadata = opaque
     return vi
+
+
+def make_writable_visit_image(components: dict[str, Any]) -> VisitImage:
+    """Construct a VisitImage that can be safely modified in place."""
+    return make_visit_image(components).copy()
 
 
 def make_simplest_visit_image(components: dict[str, Any]) -> VisitImage:
@@ -198,12 +224,14 @@ def _make_sum_background_visit_image(components: dict[str, Any], visit_image: Vi
         rng.standard_normal(size=(bin_y.size, bin_x.size)),
         y=bin_y,
         x=bin_x,
+        unit=u.nJy,
     )
     spline_b = SplineField(
         bbox,
         rng.standard_normal(size=(bin_y.size, bin_x.size)),
         y=bin_y,
         x=bin_x,
+        unit=u.nJy,
     )
     sum_field = SumField([spline_a, spline_b])
     bg_map = BackgroundMap()
@@ -746,8 +774,12 @@ def test_read_write(visit_image_components: dict[str, Any]) -> None:
         subbox = Box.factory[8:13, 9:30]
         subimage = roundtrip.get(bbox=subbox)
         assert_masked_images_equal(subimage, visit_image[subbox], expect_view=False)
+        # Make sure the images we read see themselves as owning their data.
+        assert subimage.image.array.flags.owndata
+        assert subimage.image.array.flags.writeable
 
     assert_visit_images_equal(roundtrip.result, visit_image, expect_view=False)
+    assert roundtrip.result.image.array.flags.owndata
     # Check that the round-tripped headers are the same (up to card order).
     assert len(roundtrip.result._opaque_metadata.headers[ExtensionKey()]) == 1
     assert dict(visit_image._opaque_metadata.headers[ExtensionKey()]) == dict(
@@ -756,12 +788,15 @@ def test_read_write(visit_image_components: dict[str, Any]) -> None:
     assert not roundtrip.result._opaque_metadata.headers[ExtensionKey("IMAGE")]
     assert not roundtrip.result._opaque_metadata.headers[ExtensionKey("MASK")]
     assert not roundtrip.result._opaque_metadata.headers[ExtensionKey("VARIANCE")]
-    # Spot-check the concrete background contents (names, field types,
-    # subtracted entry) against the known fixture, so the equality check
-    # above is not vacuously satisfied by empty background maps.
+    # Spot-check the concrete background contents (names, field types and
+    # units, subtracted entry) against the known fixture, so the equality
+    # check above is not vacuously satisfied by empty background maps.
     assert isinstance(roundtrip.result.backgrounds, BackgroundMap)
-    assert roundtrip.result.backgrounds.keys() == {"standard"}
+    assert roundtrip.result.backgrounds.keys() == {"standard", "instrumental"}
     assert isinstance(roundtrip.result.backgrounds["standard"].field, ChebyshevField)
+    assert roundtrip.result.backgrounds["standard"].field.unit == u.nJy
+    assert isinstance(roundtrip.result.backgrounds["instrumental"].field, ChebyshevField)
+    assert roundtrip.result.backgrounds["instrumental"].field.unit == u.electron
     assert roundtrip.result.backgrounds.subtracted.name == "standard"
     assert roundtrip.result.backgrounds.subtracted.description == "Background subtracted from the image."
 
@@ -821,8 +856,11 @@ def test_read_write_components(visit_image_components: dict[str, Any]) -> None:
 
         backgrounds = roundtrip.get("backgrounds")
         assert isinstance(backgrounds, BackgroundMap)
-        assert backgrounds.keys() == {"standard"}
+        assert backgrounds.keys() == {"standard", "instrumental"}
         assert isinstance(backgrounds["standard"].field, ChebyshevField)
+        assert backgrounds["standard"].field.unit == u.nJy
+        assert isinstance(backgrounds["instrumental"].field, ChebyshevField)
+        assert backgrounds["instrumental"].field.unit == u.electron
         assert backgrounds.subtracted.name == "standard"
         assert roundtrip.result.backgrounds.subtracted.description == "Background subtracted from the image."
 
@@ -882,6 +920,200 @@ def test_sum_background_round_trip_ndf(visit_image_components: dict[str, Any]) -
     visit = _make_sum_background_visit_image(visit_image_components, visit_image)
     with RoundtripNdf(visit) as roundtrip:
         _check_sum_background_round_trip(roundtrip.result, visit)
+
+
+def test_apply_background_basic(visit_image_components: dict[str, Any]) -> None:
+    """Test subtracting and restoring the same background."""
+    visit_image = make_writable_visit_image(visit_image_components)
+    expected = visit_image.image.copy()
+    rendered_bg = visit_image.backgrounds["standard"].field.render(
+        visit_image.bbox, dtype=visit_image.image.array.dtype
+    )
+    # This is the background that starts off subtracted, so this should be a
+    # no-op.
+    visit_image.apply_background("standard")
+    assert_images_equal(visit_image.image, expected)
+    assert visit_image.backgrounds.subtracted.name == "standard"
+    # This should restore the original background.
+    visit_image.apply_background(None)
+    assert visit_image.backgrounds.subtracted is None
+    expected.array += rendered_bg.array
+    assert_images_equal(visit_image.image, expected)
+    # This should re-subtract the standard background.
+    visit_image.apply_background("standard")
+    assert visit_image.backgrounds.subtracted.name == "standard"
+    expected.array -= rendered_bg.array
+    assert_images_equal(visit_image.image, expected)
+
+
+def test_apply_background_subimage(visit_image_components: dict[str, Any]) -> None:
+    """Test subtracting a background model from a subimage, and that the view
+    leaves the parent image and its background bookkeeping untouched.
+    """
+    visit_image = make_writable_visit_image(visit_image_components)
+    visit_image.apply_background(None)
+    expected = visit_image.copy()
+    expected.apply_background("standard")
+    # Trim a different number of pixels from each side so a background rendered
+    # over the wrong box cannot match by chance.
+    subbox = Box.factory[
+        visit_image.bbox.y.start + 3 : visit_image.bbox.y.stop - 7,
+        visit_image.bbox.x.start + 2 : visit_image.bbox.x.stop - 5,
+    ]
+    parent_pixels = visit_image.image.copy()
+    parent_subtracted = visit_image.backgrounds.subtracted
+    subimage = visit_image[subbox]
+    subimage.apply_background("standard")
+    assert subimage.backgrounds.subtracted is not None
+    assert subimage.backgrounds.subtracted.name == "standard"
+    assert_images_equal(subimage.image, expected.image[subbox])
+    # Subtracting from a view must not write through to the parent's pixels or
+    # flip the parent's subtracted background.
+    assert_images_equal(visit_image.image, parent_pixels)
+    assert visit_image.backgrounds.subtracted is parent_subtracted
+
+
+def test_apply_background_after_bounded_read(visit_image_components: dict[str, Any]) -> None:
+    """Test subtracting a background model from a partial-read subimage."""
+    visit_image = make_writable_visit_image(visit_image_components)
+    visit_image.apply_background(None)
+    expected = visit_image.copy()
+    expected.apply_background("standard")
+    subbox = Box.factory[
+        visit_image.bbox.y.start + 4 : visit_image.bbox.y.stop - 11,
+        visit_image.bbox.x.start + 6 : visit_image.bbox.x.stop - 2,
+    ]
+    with RoundtripFits(visit_image) as roundtrip:
+        subimage = roundtrip.get(bbox=subbox)
+        assert subimage.image.array.flags.owndata
+        subimage.apply_background("standard")
+        assert subimage.image.bbox == subbox
+        assert_images_equal(subimage.image, expected.image[subbox])
+
+
+def test_apply_background_after_convert_unit(visit_image_components: dict[str, Any]) -> None:
+    """Converting units reallocates the image plane, so the returned image must
+    own its own background map: subtracting from it must not touch the source.
+    """
+    visit_image = make_writable_visit_image(visit_image_components)
+    visit_image.apply_background(None)
+    converted = visit_image.convert_unit(u.Jy, copy="as-needed")
+    assert converted.image.array is not visit_image.image.array
+    converted.apply_background("standard")
+    assert converted.backgrounds.subtracted is not None
+    assert converted.backgrounds.subtracted.name == "standard"
+    assert visit_image.backgrounds.subtracted is None
+
+
+def test_apply_background_read_only(visit_image_components: dict[str, Any]) -> None:
+    """Subtracting a background from a read-only image copies its plane instead
+    of raising, leaving the original buffer intact.
+    """
+    visit_image = make_writable_visit_image(visit_image_components)
+    visit_image.apply_background(None)
+    visit_image.image.array.flags["WRITEABLE"] = False
+    before = visit_image.image.array.copy()
+    rendered = visit_image.backgrounds["standard"].field.render(
+        visit_image.bbox, dtype=visit_image.image.array.dtype
+    )
+    expected = before - rendered.array
+    visit_image.apply_background("standard")
+    assert visit_image.backgrounds.subtracted is not None
+    assert visit_image.backgrounds.subtracted.name == "standard"
+    assert visit_image.image.array.flags.writeable
+    np.testing.assert_allclose(visit_image.image.array, expected, rtol=1e-5, atol=1e-6)
+
+
+def test_switch_between_same_unit_backgrounds(visit_image_components: dict[str, Any]) -> None:
+    """Test switching between backgrounds that have the same units in a single
+    operation.
+    """
+    visit_image = make_writable_visit_image(visit_image_components)
+    add_gradient_background(
+        visit_image.backgrounds,
+        u.nJy,
+        visit_image.bbox,
+        name="other",
+        amplitude=2.0,
+    )
+    # The expected reference image first restores the original and then
+    # subtracts a new one; the visit_image does both at once.
+    expected = visit_image.copy()
+    expected.apply_background(None)
+    expected.apply_background("other")
+    visit_image.apply_background("other")
+    assert_images_equal(expected.image, visit_image.image, atol=1e-5)
+    assert visit_image.backgrounds.subtracted is not None
+    assert visit_image.backgrounds.subtracted.name == "other"
+
+
+def test_apply_background_instrumental_scales_to_image_units(
+    visit_image_components: dict[str, Any],
+) -> None:
+    """Test that a background in electrons is scaled by the photometric
+    scaling before being subtracted from a calibrated image.
+    """
+    visit_image = make_writable_visit_image(visit_image_components)
+    visit_image.apply_background(None)
+    expected = visit_image.image.copy()
+    field = visit_image.backgrounds["instrumental"].field
+    visit_image.apply_background("instrumental")
+    expected.array -= (
+        field.render(visit_image.bbox, dtype=expected.array.dtype).array
+        * visit_image.photometric_scaling.render(visit_image.bbox, dtype=expected.array.dtype).array
+    )
+    assert_images_equal(expected, visit_image.image)
+    assert visit_image.backgrounds.subtracted is not None
+    assert visit_image.backgrounds.subtracted.name == "instrumental"
+
+
+def test_switch_from_instrumental_to_flux_background(
+    visit_image_components: dict[str, Any],
+) -> None:
+    """Test swapping an instrumental-unit background for a calibrated one."""
+    visit_image = make_writable_visit_image(visit_image_components)
+    expected = visit_image.copy()
+    visit_image.apply_background(None)
+    visit_image.apply_background("instrumental")
+    visit_image.apply_background("standard")
+    assert_images_equal(expected.image, visit_image.image, atol=1e-5)
+    assert visit_image.backgrounds.subtracted.name == "standard"
+
+
+def test_switch_from_flux_to_instrumental_background(
+    visit_image_components: dict[str, Any],
+) -> None:
+    """Test swapping a calibrated background for an instrumental-unit one."""
+    visit_image = make_writable_visit_image(visit_image_components)
+    assert visit_image.backgrounds.subtracted.name == "standard"
+    expected = visit_image.copy()
+    expected.apply_background(None)
+    expected.apply_background("instrumental")
+    visit_image.apply_background("instrumental")
+    assert_images_equal(expected.image, visit_image.image, atol=1e-5)
+    assert visit_image.backgrounds.subtracted.name == "instrumental"
+
+
+def test_switch_between_instrumental_backgrounds(visit_image_components: dict[str, Any]) -> None:
+    """Test switching between two instrument backgrounds on a calibrated
+    image.
+    """
+    visit_image = make_writable_visit_image(visit_image_components)
+    add_gradient_background(
+        visit_image.backgrounds,
+        u.electron,
+        visit_image.bbox,
+        name="other_instrumental",
+        description="Second instrumental background.",
+        amplitude=2.0,
+    )
+    visit_image.apply_background(None)
+    expected = visit_image.copy()
+    expected.apply_background("other_instrumental")
+    visit_image.apply_background("instrumental")
+    visit_image.apply_background("other_instrumental")
+    assert_images_equal(expected.image, visit_image.image, atol=1e-5)
+    assert visit_image.backgrounds.subtracted.name == "other_instrumental"
 
 
 @pytest.mark.parametrize(
@@ -1464,7 +1696,7 @@ def test_background_map_describe() -> None:
 
 def test_background_map_with_entries_describe() -> None:
     """BackgroundMap._describe recurses into each background model."""
-    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]))
+    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]), unit=u.nJy)
     bg_map = BackgroundMap(
         [Background("sky", cheby, "Sky model."), Background("fringe", cheby)],
         subtracted="sky",
@@ -1499,7 +1731,7 @@ def test_background_map_with_entries_describe() -> None:
 
 def test_background_map_describe_none_subtracted() -> None:
     """A map with no subtracted background says so rather than being silent."""
-    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]))
+    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]), unit=u.nJy)
     bg_map = BackgroundMap([Background("sky", cheby), Background("fringe", cheby)])
     report = bg_map._describe()
     assert report.summary == "sky, fringe (none subtracted)"
@@ -1511,7 +1743,7 @@ def test_background_map_describe_leads_with_subtracted() -> None:
     """The subtracted background leads the summary wherever it sits in the
     map, and only its child is marked.
     """
-    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]))
+    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]), unit=u.nJy)
     bg_map = BackgroundMap(
         [Background("sky", cheby), Background("skyCorr", cheby)],
         subtracted="skyCorr",
@@ -1524,7 +1756,7 @@ def test_background_map_describe_leads_with_subtracted() -> None:
 
 def test_background_map_describe_brief_skips_children() -> None:
     """A brief background map report keeps the summary but not the models."""
-    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]))
+    cheby = ChebyshevField(Box.factory[0:100, 0:200], np.array([[1.0]]), unit=u.nJy)
     bg_map = BackgroundMap([Background("sky", cheby)], subtracted="sky")
     report = bg_map._describe(DescribeOptions(brief=True))
     assert report.to_str() == "sky [SUBTRACTED]"

@@ -22,6 +22,7 @@ from lsst.images.cameras import (
     Amplifier,
     AmplifierCalibrations,
     AmplifierRawGeometry,
+    CameraFrameSet,
     Detector,
     ReadoutCorner,
 )
@@ -282,3 +283,14 @@ def test_amplifier_wrong_raw_geometry_kind(reset_afw_mask_planes: None) -> None:
     amplifier = Amplifier.from_legacy(_make_legacy_amplifier(has_prescan=True), is_raw_assembled=True)
     with pytest.raises(ValueError, match="unassembled_raw_geometry is None"):
         amplifier.to_legacy_builder(False)
+
+
+def test_camera_frame_set_from_legacy_uses_camera_name(reset_afw_mask_planes: None) -> None:  # noqa: F811
+    """Test that converting a legacy camera uses the right name."""
+    from lsst.afw.cameraGeom.testUtils import CameraWrapper
+
+    legacy_camera = CameraWrapper().camera
+    frames = CameraFrameSet.from_legacy(legacy_camera)
+    assert frames.instrument == legacy_camera.getName()
+    for legacy_detector in legacy_camera:
+        assert frames.detector(legacy_detector.getId()).detector == legacy_detector.getId()

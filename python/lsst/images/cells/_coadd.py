@@ -385,25 +385,23 @@ class CellCoadd(MaskedImage):
         name
             Name of the background to subtract, or `None` to restore the
             original background.
+
+        Notes
+        -----
+        If the `image` plane array is a view (``image.array.flags.owndata`` is
+        `False`), it is copied before modification along with the background
+        map.  This is not symmetric, however: an image that owns its data will
+        modify any views (and their background maps) when its background is
+        modified.  Read-only images are always copied before being modified.
         """
-        current_bg = self.backgrounds.subtracted
-        if current_bg is not None and name == current_bg.name:
-            return
-
-        adjustment: astropy.units.Quantity | None = None
-        if current_bg is not None:
-            adjustment = current_bg.field.render(self.bbox, dtype=self.image.array.dtype).quantity
-        if name is not None:
-            new_bg = self.backgrounds[name]
-            new_values = new_bg.field.render(self.bbox, dtype=self.image.array.dtype).quantity
-            adjustment = -new_values if adjustment is None else adjustment - new_values
-
-        # Resolve and render every model before changing either pixels or
-        # state.  Computing one combined adjustment also ensures a failed unit
-        # conversion cannot leave a previously subtracted background restored
-        # while the map still says it is subtracted.
+        adjustment = self._backgrounds._render_adjustment(
+            name, bbox=self.bbox, unit=self.unit, dtype=self.image.array.dtype
+        )
         if adjustment is not None:
-            self.image.quantity += adjustment
+            if not (self._image.array.flags.owndata and self._image.array.flags.writeable):
+                self._image = self._image.copy()
+                self._backgrounds = self._backgrounds.copy()
+            self.image.quantity += adjustment.quantity
         self._backgrounds._subtracted = name
 
     def serialize(self, archive: OutputArchive[Any]) -> CellCoaddSerializationModel:

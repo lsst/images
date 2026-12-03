@@ -35,7 +35,6 @@ from lsst.images.cells import (
     PatchDefinition,
 )
 from lsst.images.describe import DescribeOptions, Report
-from lsst.images.fields import ChebyshevField
 from lsst.images.fits import FitsCompressionOptions, FitsInputArchive
 from lsst.images.serialization import (
     JsonRef,
@@ -49,10 +48,12 @@ from lsst.images.tests import (
     RoundtripFits,
     RoundtripJson,
     RoundtripNdf,
+    add_gradient_background,
     assert_cell_coadds_equal,
     assert_images_equal,
     assert_masked_images_equal,
     assert_psfs_equal,
+    assert_values_equal,
     check_bounds_contains_broadcasting,
     compare_cell_coadd_to_legacy,
     compare_masked_image_to_legacy,
@@ -513,6 +514,9 @@ def test_roundtrip(legacy_test_data: _LegacyTestData) -> None:
         ]
         subimage = roundtrip.get(bbox=subbox)
         assert_masked_images_equal(subimage, legacy_test_data.cell_coadd[subbox], expect_view=False)
+        # Make sure the images we read see themselves as owning their own data.
+        assert subimage.image.array.flags.owndata
+        assert subimage.image.array.flags.writeable
         with roundtrip.inspect() as fits:
             for extname in ["IMAGE", "MASK", "VARIANCE", "MASK_FRACTIONS/REJECTED"] + [
                 f"NOISE_REALIZATIONS/{n}" for n in range(len(legacy_test_data.cell_coadd.noise_realizations))
@@ -828,118 +832,61 @@ def test_ndf_roundtrip(legacy_test_data: _LegacyTestData) -> None:
         assert_cell_coadds_equal(roundtrip.result, legacy_test_data.cell_coadd, expect_view=False)
 
 
-# The float32 image pixels are of order 10 nJy, as is the test background
-# below, so background arithmetic is only reproducible to a few ULPs at that
-# scale.
-BACKGROUND_ATOL = 1e-5
-
-
-def _add_gradient_background(coadd: CellCoadd, name: str = "pretty") -> ChebyshevField:
-    """Add a non-constant background over the coadd's full bbox and return the
-    field that was added.
-    """
-    field = ChebyshevField(
-        coadd.bbox,
-        np.array([[10.0, 2.0, 0.5], [1.0, 0.75, 0.0], [0.25, 0.0, 0.0]]),
-        unit=coadd.unit,
-    )
-    coadd.backgrounds.add(name, field, description="Gradient background for tests.")
-    return field
-
-
-def _make_background_subbox(coadd: CellCoadd) -> Box:
-    """Make a box that trims a different number of pixels from each side of the
-    coadd, so a background rendered over the wrong box cannot match by chance.
-    """
-    return Box.factory[
-        coadd.bbox.y.start + 2 : coadd.bbox.y.stop - 3,
-        coadd.bbox.x.start + 1 : coadd.bbox.x.stop - 2,
-    ]
-
-
 def test_apply_background_subimage(minified_cell_coadd: CellCoadd) -> None:
     """Test that applying a background to a subimage subtracts only the
     portion of the background model that overlaps the subimage.
     """
-    field = _add_gradient_background(minified_cell_coadd)
-    subbox = _make_background_subbox(minified_cell_coadd)
+    field = add_gradient_background(
+        minified_cell_coadd.backgrounds, minified_cell_coadd.unit, minified_cell_coadd.bbox
+    )
+    # Trim a different number of pixels from each side so a background rendered
+    # over the wrong box cannot match by chance.
+    subbox = Box.factory[
+        minified_cell_coadd.bbox.y.start + 2 : minified_cell_coadd.bbox.y.stop - 3,
+        minified_cell_coadd.bbox.x.start + 1 : minified_cell_coadd.bbox.x.stop - 2,
+    ]
     subimage = minified_cell_coadd[subbox]
     original = subimage.image.array.copy()
-
-    subimage.apply_background("pretty")
-
+    parent_pixels = minified_cell_coadd.image.copy()
+    parent_subtracted = minified_cell_coadd.backgrounds.subtracted
+    subimage.apply_background("gradient")
     assert subimage.backgrounds.subtracted is not None
-    assert subimage.backgrounds.subtracted.name == "pretty"
+    assert subimage.backgrounds.subtracted.name == "gradient"
     assert subimage.image.bbox == subbox
     expected = field.render(subbox, dtype=subimage.image.array.dtype).array
-    np.testing.assert_allclose(original - subimage.image.array, expected, atol=BACKGROUND_ATOL)
+    assert_values_equal(original - subimage.image.array, expected, atol=1e-5)
+    # Subtracting from a view must not write through to the parent's pixels or
+    # flip the parent's subtracted background.
+    assert not np.may_share_memory(parent_pixels, subimage.image.array)
+    assert_images_equal(minified_cell_coadd.image, parent_pixels)
+    assert minified_cell_coadd.backgrounds.subtracted is parent_subtracted
 
 
-def test_restore_background_subimage(minified_cell_coadd: CellCoadd) -> None:
-    """Test that restoring the original background on a subimage adds back
-    only the portion of the background model that overlaps the subimage.
-    """
-    _add_gradient_background(minified_cell_coadd)
-    subbox = _make_background_subbox(minified_cell_coadd)
-    subimage = minified_cell_coadd[subbox]
-    original = subimage.image.array.copy()
-    subimage.apply_background("pretty")
-
-    subimage.apply_background(None)
-
-    assert subimage.backgrounds.subtracted is None
-    np.testing.assert_allclose(subimage.image.array, original, atol=BACKGROUND_ATOL)
-
-
-def test_failed_background_switch_preserves_pixels_and_state(
+def test_apply_background_strong_exception_safety(
     minified_cell_coadd: CellCoadd,
 ) -> None:
-    """An invalid replacement must not restore the current background."""
-    _add_gradient_background(minified_cell_coadd)
-    minified_cell_coadd.apply_background("pretty")
-    before = minified_cell_coadd.image.array.copy()
-
+    """Test that failing to apply a background leaves the image unmodified."""
+    add_gradient_background(
+        minified_cell_coadd.backgrounds, minified_cell_coadd.unit, minified_cell_coadd.bbox
+    )
+    minified_cell_coadd.apply_background("gradient")
+    before = minified_cell_coadd.image.copy()
     with pytest.raises(KeyError):
         minified_cell_coadd.apply_background("missing")
-
-    np.testing.assert_array_equal(minified_cell_coadd.image.array, before)
+    assert_images_equal(minified_cell_coadd.image, before)
     assert minified_cell_coadd.backgrounds.subtracted is not None
-    assert minified_cell_coadd.backgrounds.subtracted.name == "pretty"
+    assert minified_cell_coadd.backgrounds.subtracted.name == "gradient"
 
 
-def test_switch_background_applies_replacement(minified_cell_coadd: CellCoadd) -> None:
-    """Switching models restores the old background and subtracts the new."""
-    field = _add_gradient_background(minified_cell_coadd)
-    minified_cell_coadd.backgrounds.add("other", field * 2.0)
-    original = minified_cell_coadd.image.array.copy()
-    minified_cell_coadd.apply_background("pretty")
-
-    minified_cell_coadd.apply_background("other")
-
-    expected = (
-        original
-        - (field * 2.0).render(minified_cell_coadd.bbox, dtype=minified_cell_coadd.image.array.dtype).array
-    )
-    np.testing.assert_allclose(minified_cell_coadd.image.array, expected, atol=BACKGROUND_ATOL)
-    assert minified_cell_coadd.backgrounds.subtracted is not None
-    assert minified_cell_coadd.backgrounds.subtracted.name == "other"
-
-
-def test_apply_background_after_bounded_read(minified_cell_coadd: CellCoadd) -> None:
-    """Test that a background can be applied to a coadd read with a bbox
-    parameter.
+def test_apply_background_none_without_subtracted_background(minified_cell_coadd: CellCoadd) -> None:
+    """Test that apply_background does nothing when the current and target
+    background are both None.
     """
-    field = _add_gradient_background(minified_cell_coadd)
-    subbox = _make_background_subbox(minified_cell_coadd)
-    with RoundtripJson(minified_cell_coadd, "CellCoadd") as roundtrip:
-        subimage = roundtrip.get(bbox=subbox)
-        original = subimage.image.array.copy()
-
-        subimage.apply_background("pretty")
-
-        assert subimage.image.bbox == subbox
-        expected = field.render(subbox, dtype=subimage.image.array.dtype).array
-        np.testing.assert_allclose(original - subimage.image.array, expected, atol=BACKGROUND_ATOL)
+    assert minified_cell_coadd.backgrounds.subtracted is None
+    before = minified_cell_coadd.image.copy()
+    minified_cell_coadd.apply_background(None)
+    assert_images_equal(minified_cell_coadd.image, before)
+    assert minified_cell_coadd.backgrounds.subtracted is None
 
 
 def test_cell_grid_bounds_contains_broadcasting(minified_cell_coadd: CellCoadd) -> None:

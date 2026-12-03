@@ -17,10 +17,14 @@ import sys
 from collections.abc import Iterable, Iterator, Mapping
 from typing import Any, ClassVar, cast, final
 
+import astropy.units
+import numpy as np
 import pydantic
 
+from ._geom import Box
+from ._image import Image
 from .describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField
-from .fields import Field, FieldSerializationModel
+from .fields import Field, FieldSerializationModel, compute_unit_conversion_scaling
 from .serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
 
 _SUBTRACTED = "[SUBTRACTED]"
@@ -53,10 +57,17 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
     Parameters
     ----------
     backgrounds
-        Background models to include in the map, keyed by their name.
+        Background models to include in the map.  All fields must have units.
     subtracted
         Name of the background that has been subtracted from the image, or
         `None` if no background has been subtracted.
+
+    Notes
+    -----
+    Any object that holds a `BackgroundMap` and hence uses its `subtracted`
+    property to mark which background was subtracted in its pixels needs to
+    make sure its background map is copied if and only if the affected pixels
+    are copied when constructing a new instance.
     """
 
     def __init__(self, backgrounds: Iterable[Background] = (), subtracted: str | None = None) -> None:
@@ -64,6 +75,8 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
         self._subtracted = subtracted
         if isinstance(self._subtracted, str) and self._subtracted not in self._backgrounds:
             raise KeyError(f"Subtracted background {self._subtracted!r} not present in map.")
+        if unitless := [b.name for b in self._backgrounds.values() if b.field.unit is None]:
+            raise ValueError(f"Background fields {unitless} do not have units.")
 
     @property
     def subtracted(self) -> Background | None:
@@ -132,6 +145,73 @@ class BackgroundMap(DescribableMixin, Mapping[str, Background]):
         self._backgrounds[name] = Background(name, field, description)
         if is_subtracted:
             self._subtracted = name
+
+    def _render_adjustment(
+        self,
+        name: str | None,
+        bbox: Box,
+        unit: astropy.units.UnitBase,
+        *,
+        dtype: np.typing.DTypeLike = np.float32,
+        photometric_scaling: Field | None = None,
+    ) -> Image | None:
+        """Return an image of the background adjustment to add to an image
+        whose currently subtracted background is `subtracted` and whose new
+        subtracted background is given by ``name``.
+
+        Parameters
+        ----------
+        name
+            Name of the background to subtract, or `None` to restore the
+            original background.
+        bbox
+            Bounding box of the image in which the background is rendered.
+        unit
+            Target units of the adjustment image.
+        dtype
+            Numpy data type for the rendered image.
+        photometric_scaling
+            A field that can be used to map backgrounds to different units.
+        """
+        current_bg = self.subtracted
+        if current_bg is not None and name == current_bg.name:
+            return None
+        adjustment: np.ndarray | None = None
+        factor: np.ndarray | float | None = None
+        if current_bg is not None:
+            adjustment = current_bg.field.render(bbox, dtype=dtype).array
+            if (
+                factor := compute_unit_conversion_scaling(
+                    current_bg.field.unit,
+                    unit,
+                    photometric_scaling,
+                    bbox=bbox,
+                    dtype=dtype,
+                )
+            ) is not None:
+                adjustment *= factor
+        if name is not None:
+            new_bg = self[name]
+            readjustment = new_bg.field.render(bbox, dtype=dtype).array
+            if new_bg.field.unit != unit:
+                if current_bg is None or new_bg.field.unit != current_bg.field.unit:
+                    factor = compute_unit_conversion_scaling(
+                        new_bg.field.unit,
+                        unit,
+                        photometric_scaling,
+                        bbox=bbox,
+                        dtype=dtype,
+                    )
+                if factor is not None:
+                    readjustment *= factor
+            if adjustment is None:
+                adjustment = readjustment
+                adjustment *= -1
+            else:
+                adjustment -= readjustment
+        if adjustment is None:
+            return None
+        return Image(adjustment, bbox=bbox, unit=unit)
 
     def _describe(self, options: DescribeOptions = DescribeOptions(), /) -> Report:
         """Return a `Report` describing this background map.
