@@ -248,6 +248,30 @@ def test_piff_reader_reports_no_bandpass() -> None:
     assert reader.read_bandpass("bandpass") is None
 
 
+@pytest.mark.parametrize("x", [1000.0, 1000.2, 1000.4999, 1000.5, 1000.7])
+@pytest.mark.parametrize("y", [2000.0, 2000.5])
+def test_piff_stellar_image_centering(x: float, y: float) -> None:
+    """Test that Piff stellar images are centered on the requested position,
+    including at half-integer positions (DM-57340).
+    """
+    galsim = pytest.importorskip("galsim")
+    piff = pytest.importorskip("piff")
+    interp = piff.Mean()
+    interp.mean = np.array([1.5, 0.0, 0.0])  # Gaussian sigma, g1, g2
+    impl = piff.SimplePSF(piff.Gaussian(), interp)
+    impl.wcs = {0: galsim.PixelScale(1.0)}
+    impl.pointing = None
+    impl.stars = []
+    psf = PiffWrapper(impl, bounds=Box.factory[0:4000, 0:4000], stamp_size=25)
+    stellar = psf.compute_stellar_image(x=x, y=y)
+    assert stellar.bbox == psf.compute_stellar_bbox(x=x, y=y)
+    total = stellar.array.sum()
+    x_centroid = np.sum(stellar.array.sum(axis=0) * stellar.bbox.x.arange) / total
+    y_centroid = np.sum(stellar.array.sum(axis=1) * stellar.bbox.y.arange) / total
+    assert x_centroid == pytest.approx(x, abs=1e-4)
+    assert y_centroid == pytest.approx(y, abs=1e-4)
+
+
 def test_piff(legacy_piff_psf_and_bbox: tuple[LegacyPsf, Box]) -> None:
     """Test round-tripping a legacy Piff PSF through FITS and JSON archives,
     and converting it back to a legacy PSF.

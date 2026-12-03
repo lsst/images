@@ -28,7 +28,7 @@ from .. import serialization
 from .._concrete_bounds import BoundsSerializationModel
 from .._geom import XY, YX, Bounds, Box, SerializableXY
 from .._image import Image
-from ..utils import round_half_up
+from ..utils import round_half_down
 from ._base import PointSpreadFunction
 
 if TYPE_CHECKING:
@@ -86,14 +86,16 @@ class PiffWrapper(PointSpreadFunction):
             raise NotImplementedError("Chromatic PSFs are not yet supported.")
         gs_image = self._impl.draw(x, y, stamp_size=self._stamp_size, center=None)
         r = self._stamp_size // 2
-        result = Image(gs_image.array.copy(), yx0=YX(y=round_half_up(y) - r, x=round_half_up(x) - r))
+        result = Image(gs_image.array.copy(), yx0=YX(y=round_half_down(y) - r, x=round_half_down(x) - r))
         result.array /= np.sum(result.array)
         return result
 
     def compute_stellar_bbox(self, *, x: float, y: float) -> Box:
+        # piff.PSF.draw centers an (odd-sized) stamp on ceil(x - 0.5), i.e.,
+        # rounding half-integers down.
         r = self._stamp_size // 2
-        xi = round_half_up(x)
-        yi = round_half_up(y)
+        xi = round_half_down(x)
+        yi = round_half_down(y)
         return Box.factory[yi - r : yi + r + 1, xi - r : xi + r + 1]
 
     @property
