@@ -1,0 +1,30 @@
+/* Layout for pages whose content is a wall of type-mapping tables.
+ *
+ * pydata-sphinx-theme caps the page at 88rem (.bd-page-width, a hardcoded Sass
+ * value with no custom property) and the article at 60em
+ * (.bd-article-container).  With the 25% primary sidebar and 17rem secondary
+ * sidebar shown, that leaves a little over 750px for tables whose columns are
+ * filled with dotted Python identifiers, which cannot shrink below their
+ * longest token, so the theme's .pst-scrollable-table-container scrolls.
+ *
+ * conf.py links this file from those pages alone, so these selectors need no
+ * page scoping.  Both containers carry .bd-page-width, and widening them
+ * together keeps the navbar aligned with the text.
+ *
+ * Below the breakpoint the theme's own layout is left untouched.
+ */
+
+:root {
+  --lsst-images-page-max: 110rem;
+  --lsst-images-article-max: none;
+}
+
+@media (min-width: 1400px) {
+  .bd-page-width {
+    max-width: var(--lsst-images-page-max);
+  }
+
+  .bd-article-container {
+    max-width: var(--lsst-images-article-max);
+  }
+}

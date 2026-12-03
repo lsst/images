@@ -155,6 +155,7 @@ line-length = 110
 target-version = "py312"
 exclude = [
     "__init__.py",
+    "doc/conf.py",
 ]
 
 [tool.ruff.lint]
@@ -231,6 +232,7 @@ exclude = [
     # path -- so a new command module has to be added here, and its basename
     # must stay unique within the package.
     '^_(convert|describe|diagram|fixtures|fuzz|inspect|main|minify|reformat|schemas)\.',
+    '^conf(\.|$)',
 ]
 
 [tool.mypy]
