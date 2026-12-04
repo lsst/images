@@ -13,22 +13,31 @@ from __future__ import annotations
 
 __all__ = ("CameraFrameSet", "CameraFrameSetSerializationModel")
 
-from collections.abc import Mapping
-from typing import Any, ClassVar
+from collections.abc import Iterable, Mapping
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import astropy.units as u
+import numpy as np
 import pydantic
 
 from .._geom import Bounds, Box
 from .._transforms import (
     FrameLookupError,
     FrameSet,
+    SkyProjection,
     Transform,
     _frames,  # use this import style to facilitate pattern matching
 )
 from .._transforms import _ast as astshim
 from ..describe import DescribeOptions, FieldRole, Report, ReportField
 from ..serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
+
+if TYPE_CHECKING:
+    try:
+        import matplotlib.axes
+        import matplotlib.figure
+    except ImportError:
+        type matplotlib = Any  # type: ignore[no-redef]
 
 
 class CameraFrameSet(FrameSet):
@@ -388,6 +397,163 @@ class CameraFrameSet(FrameSet):
             lines.append("    End Axis")
         lines.append("End Frame")
         return astshim.Frame.fromString("\n".join(lines))
+
+    def plot(
+        self,
+        frame: _frames.Frame | Transform[Any, Any] | SkyProjection[Any] | None = None,
+        detectors: Iterable[int] | None = None,
+        *,
+        show_orientation: bool = True,
+        show_ids: bool = True,
+        figure: matplotlib.figure.Figure | None = None,
+        axes: matplotlib.axes.Axes | None = None,
+    ) -> matplotlib.axes.Axes:
+        """Plot detector outlines.
+
+        Parameters
+        ----------
+        frame
+            Coordinate system to plot in.  May be a frame known to ``self``,
+            or a `.Transform` or `.SkyProjection` that connects to one of
+            those frames, in which case the outlines are plotted in the
+            transform's other frame.  Defaults to `focal_plane`.
+        detectors
+            The IDs of detectors that should be plotted.  Defaults to all of
+            them.
+        show_orientation
+            Whether to draw an arrow along the +y pixel axis of each
+            detector, starting at the pixel origin, which also marks the
+            direction of +x.
+        show_ids
+            Whether to label each detector with its ID.
+        figure
+            Matplotlib figure to use; a new one is created with
+            `matplotlib.pyplot` if not provided.
+        axes
+            Matplotlib axes to use; a new one is created with
+            `matplotlib.pyplot` if not provided.  Not compatible with
+            ``figure``.
+
+        Returns
+        -------
+        axes : `~matplotlib.axes.Axes`
+            The axes the detectors were plotted on.
+
+        Raises
+        ------
+        .FrameLookupError
+            Raised if ``frame`` (or a frame of a ``frame`` transform) or a
+            requested detector is not known to this frame set.
+
+        Notes
+        -----
+        Requires ``matplotlib``).
+        """
+        if figure is not None and axes is not None:
+            raise TypeError("plot accepts at most one of 'figure' and 'axes'.")
+
+        match frame:
+            case None:
+                base_frame: _frames.Frame = self._focal_plane_frame
+                tail: Transform[Any, Any] | None = None
+            case Transform() as transform:
+                if (transform.in_frame in self) == (transform.out_frame in self):
+                    raise FrameLookupError(
+                        "The 'frame' transform must connect to exactly one frame known to "
+                        f"camera {self.instrument!r}: in_frame={transform.in_frame}, "
+                        f"out_frame={transform.out_frame}."
+                    )
+                if transform.in_frame in self:
+                    base_frame, tail = transform.in_frame, transform
+                else:
+                    base_frame, tail = transform.out_frame, transform.inverted()
+            case SkyProjection() as projection:
+                base_frame, tail = projection.pixel_frame, projection.pixel_to_sky_transform
+            case _:
+                base_frame, tail = frame, None
+        plot_frame = tail.out_frame if tail is not None else base_frame
+        self._parse_frame_arg(base_frame)
+        detector_ids = sorted(self._detector_frame_ids if detectors is None else set(detectors))
+        detector_frames = {detector_id: self.detector(detector_id) for detector_id in detector_ids}
+
+        if axes is None:
+            if figure is None:
+                try:
+                    import matplotlib.pyplot as plt
+                except ImportError as err:
+                    raise ImportError(
+                        "CameraFrameSet.plot requires matplotlib; install lsst-images[plots] "
+                        "or pass an existing 'axes' or 'figure'."
+                    ) from err
+                figure, axes = plt.subplots()
+            else:
+                axes = figure.add_subplot()
+
+        angular = plot_frame.unit.physical_type == "angle"
+        degrees = 180.0 / np.pi if angular else 1.0
+        unit_label = "deg" if angular else str(plot_frame.unit)
+        ra = isinstance(plot_frame, _frames.SkyFrame)
+
+        def to_display(x: float, y: float) -> tuple[float, float]:
+            x = x * degrees
+            y = y * degrees
+            if angular:
+                x = (x + 180.0) % 360.0 - 180.0
+            return x, y
+
+        for detector_id, detector_frame in detector_frames.items():
+            bbox = detector_frame.bbox
+            outline_transform = self[detector_frame, base_frame]
+            if tail is not None:
+                outline_transform = outline_transform.then(tail)
+            # Subsample the pixel-space outline so curved edges (distortion,
+            # projection) resolve; a few dozen segments per edge is plenty.
+            segmentize = max(max(bbox.x.size, bbox.y.size) / 32.0, 1.0)
+            outline = bbox.segmentize(segmentize)
+            xy = outline_transform.apply_forward(x=outline.x_vertices, y=outline.y_vertices)
+            x = xy.x * degrees
+            y = xy.y * degrees
+            if angular:
+                # Wrap to (-180, 180] and break the line wherever consecutive
+                # vertices jump across the wrap (relevant near RA=±180°).
+                x = (x + 180.0) % 360.0 - 180.0
+                jumps = np.flatnonzero(np.abs(np.diff(x)) > 180.0) + 1
+                if jumps.size > 0:
+                    x = np.insert(x, jumps, np.nan)
+                    y = np.insert(y, jumps, np.nan)
+            axes.plot(x, y)
+            if show_ids:
+                center = outline_transform.apply_forward(x=bbox.x.center, y=bbox.y.center)
+                cx, cy = to_display(center.x, center.y)
+                axes.text(cx, cy, str(detector_id), ha="center", va="center")
+            if show_orientation:
+                origin = outline_transform.apply_forward(x=bbox.x.min, y=bbox.y.min)
+                ox, oy = to_display(origin.x, origin.y)
+                up = outline_transform.apply_forward(x=bbox.x.min, y=bbox.y.min + 1)
+                ux = (up.x - origin.x) * degrees
+                uy = (up.y - origin.y) * degrees
+                if angular:
+                    # Take the short way around at the wrap.
+                    ux = (ux + 180.0) % 360.0 - 180.0
+                    uy = (uy + 180.0) % 360.0 - 180.0
+                norm = np.hypot(ux, uy)
+                if np.isfinite(norm) and norm > 0.0:
+                    extent = 0.25 * np.hypot(np.nanmax(x) - np.nanmin(x), np.nanmax(y) - np.nanmin(y))
+                    ux *= extent / norm
+                    uy *= extent / norm
+                    axes.annotate(
+                        "",
+                        xytext=(ox, oy),
+                        xy=(ox + ux, oy + uy),
+                        arrowprops={"arrowstyle": "->", "color": "black"},
+                    )
+                    axes.text(ox + 1.2 * ux, oy + 1.2 * uy, "y", ha="center", va="center")
+
+        axes.set_aspect("equal")
+        axes.set_xlabel(f"{'RA' if ra else 'x'} [{unit_label}]")
+        axes.set_ylabel(f"{'Dec' if ra else 'y'} [{unit_label}]")
+        axes.set_title(str(plot_frame))
+        return axes
 
 
 class CameraFrameSetSerializationModel(ArchiveTree):

@@ -2,6 +2,7 @@ astropy >= 7.2.1
 click >= 8
 fsspec
 h5py >= 3.10
+matplotlib >= 3.7
 numpy >= 2.0
 packaging
 pydantic >= 2.12
