@@ -20,6 +20,7 @@ import astropy.units as u
 import numpy as np
 import pydantic
 import pytest
+from astropy.coordinates import SkyCoord
 from tadpl import (
     XY,
     YX,
@@ -27,6 +28,8 @@ from tadpl import (
     DetectorFrame,
     FieldAngleFrame,
     FocalPlaneFrame,
+    FrameLookupError,
+    GeneralFrame,
     Transform,
     TransformSerializationModel,
 )
@@ -58,6 +61,8 @@ from lsst.images.tests import (
     legacy_points_to_xy_array,
     reset_afw_mask_planes,  # noqa: F401
 )
+from lsst.images.tests.camera import TestCamera
+from lsst.utils.plotting import make_figure
 
 LOCAL_DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 
@@ -750,3 +755,184 @@ class FrameSetTestHolderModel[P: pydantic.BaseModel](ArchiveTree):
         )
         pixels_to_fp = self.pixels_to_fp.deserialize(archive)
         return FrameSetTestHolder(frames, pixels_to_fp)
+
+
+def _focal_plane_bounds(detector: Detector) -> tuple[XY[u.Quantity], XY[u.Quantity]]:
+    """Lower and upper corners of a detector's nominal focal-plane outline.
+
+    The plotted outline follows the pixel grid boundary, half a pixel outside
+    the outermost pixel centers, and the reference pixel center maps to the
+    orientation's focal-plane position.  Only valid for unrotated detectors,
+    as the default `TestCamera` provides.
+    """
+    orientation = detector.orientation
+    x_min = (
+        orientation.focal_plane_x
+        + (detector.bbox.x.min - 0.5 - orientation.pixel_reference_x) * detector.pixel_size
+    )
+    x_max = (
+        orientation.focal_plane_x
+        + (detector.bbox.x.max + 0.5 - orientation.pixel_reference_x) * detector.pixel_size
+    )
+    y_min = (
+        orientation.focal_plane_y
+        + (detector.bbox.y.min - 0.5 - orientation.pixel_reference_y) * detector.pixel_size
+    )
+    y_max = (
+        orientation.focal_plane_y
+        + (detector.bbox.y.max + 0.5 - orientation.pixel_reference_y) * detector.pixel_size
+    )
+    return XY(x=x_min * u.mm, y=y_min * u.mm), XY(x=x_max * u.mm, y=y_max * u.mm)
+
+
+def test_plot_focal_plane() -> None:
+    """Test plotting a camera in its focal plane.
+
+    Outlines, ID labels, and orientation arrows are verified against the
+    geometry of `TestCamera`, computed inline from each detector's nominal
+    `~.Orientation`, pixel size, and bounding box.
+    """
+    camera = TestCamera.build()
+    axes = camera.frames.plot(figure=make_figure())
+    assert len(axes.lines) == len(camera.detectors)
+    x, y = axes.lines[0].get_xydata().T
+    lower, upper = _focal_plane_bounds(camera.detectors[1])
+    assert_values_equal(x.min() * u.mm, lower.x, atol=1.0e-12 * u.mm)
+    assert_values_equal(x.max() * u.mm, upper.x, atol=1.0e-12 * u.mm)
+    assert_values_equal(y.min() * u.mm, lower.y, atol=1.0e-12 * u.mm)
+    assert_values_equal(y.max() * u.mm, upper.y, atol=1.0e-12 * u.mm)
+    assert {text.get_text() for text in axes.texts if text.get_text()} == {
+        str(detector_id) for detector_id in camera.detectors
+    } | {"y"}
+    # One ID label, one y-axis arrow, and one arrow label per detector.
+    assert len(axes.texts) == len(camera.detectors) * 3
+    assert axes.get_xlabel() == "x [mm]"
+    assert axes.get_ylabel() == "y [mm]"
+    assert axes.get_title() == f"{camera.name} focal plane"
+    assert axes.get_aspect() in ("equal", 1.0)
+
+
+def test_plot_detector_selection_and_annotations() -> None:
+    """Test plotting a subset of detectors without annotations."""
+    camera = TestCamera.build()
+    axes = camera.frames.plot(
+        detectors=[3, 1, 1], show_orientation=False, show_ids=False, figure=make_figure()
+    )
+    assert len(axes.lines) == 2
+    assert not axes.texts
+    # Sorted detector IDs order the outlines: lines[1] is detector 3.
+    x, y = axes.lines[1].get_xydata().T
+    lower, upper = _focal_plane_bounds(camera.detectors[3])
+    assert_values_equal(x.min() * u.mm, lower.x, atol=1.0e-12 * u.mm)
+    assert_values_equal(x.max() * u.mm, upper.x, atol=1.0e-12 * u.mm)
+    assert_values_equal(y.min() * u.mm, lower.y, atol=1.0e-12 * u.mm)
+    assert_values_equal(y.max() * u.mm, upper.y, atol=1.0e-12 * u.mm)
+
+
+def test_plot_field_angle() -> None:
+    """Test plotting in the field-angle frame, which displays degrees."""
+    camera = TestCamera.build()
+    axes = camera.frames.plot(camera.frames.field_angle(), figure=make_figure())
+    assert axes.get_xlabel() == "x [deg]"
+    assert axes.get_ylabel() == "y [deg]"
+    assert axes.get_title() == f"{camera.name} field angle"
+    x, y = axes.lines[0].get_xydata().T
+    # The midpoint of the projected range is the projection of the pixel grid
+    # center; the mean of the vertices is not, because segmentization
+    # distributes them unevenly.  The tolerance absorbs the gnomonic's slight
+    # distortion of the outline's symmetry about its center.
+    center = camera.detectors[1].to_field_angle.apply_forward(
+        x=camera.detectors[1].bbox.x.center,
+        y=camera.detectors[1].bbox.y.center,
+    )
+    assert_values_equal(0.5 * (x.min() + x.max()) * u.deg, center.x * u.rad, atol=1.0e-5 * u.deg)
+    assert_values_equal(0.5 * (y.min() + y.max()) * u.deg, center.y * u.rad, atol=1.0e-5 * u.deg)
+
+
+def test_plot_sky_rotation() -> None:
+    """Test plotting the camera on the sky through a rotation transform."""
+    camera = TestCamera.build()
+    pointing = SkyCoord(ra=137.0 * u.deg, dec=-24.0 * u.deg, frame="icrs")
+    to_sky = Transform.sky_rotation(camera.frames.field_angle(), pointing=pointing, rotation=40.0 * u.deg)
+    axes = camera.frames.plot(to_sky, figure=make_figure())
+    assert axes.get_xlabel() == "RA [deg]"
+    assert axes.get_ylabel() == "Dec [deg]"
+    assert axes.get_title() == "ICRS"
+    # The camera is far smaller than a degree, so every vertex lands near the
+    # pointing.
+    for line in axes.lines:
+        ra, dec = line.get_xydata().T
+        assert np.all(np.abs(ra - pointing.ra.deg) < 1.0)
+        assert np.all(np.abs(dec - pointing.dec.deg) < 1.0)
+
+
+def test_plot_sky_date_line() -> None:
+    """Test that outlines crossing RA=0 deg are broken, not smeared.
+
+    The pointing places the camera on the RA=0/360 wrap, where a naive plot
+    would connect vertices across the full width of the sky.
+    """
+    camera = TestCamera.build()
+    pointing = SkyCoord(ra=0.0 * u.deg, dec=+30.0 * u.deg, frame="icrs")
+    to_sky = Transform.sky_rotation(camera.frames.field_angle(), pointing=pointing, rotation=0.0 * u.deg)
+    axes = camera.frames.plot(to_sky, figure=make_figure())
+    for line in axes.lines:
+        ra = line.get_xydata()[:, 0]
+        # matplotlib breaks the polyline at each NaN, so compare consecutive
+        # points within each segment.
+        segments = np.split(ra, np.flatnonzero(~np.isfinite(ra)))
+        jumps = [np.max(np.abs(np.diff(segment))) for segment in segments if segment.size > 1]
+        assert max(jumps) < 180.0
+
+
+def test_plot_sky_projection() -> None:
+    """Test plotting one detector through its `~.SkyProjection`."""
+    camera = TestCamera.build()
+    pointing = SkyCoord(ra=10.0 * u.deg, dec=+30.0 * u.deg, frame="icrs")
+    obs_info = next(camera.generate_observations(pointing=pointing, rotation=90.0 * u.deg))
+    projection = camera.make_sky_projections(obs_info)[2]
+    axes = camera.frames.plot(projection, detectors=[2], figure=make_figure())
+    assert len(axes.lines) == 1
+    ra, dec = axes.lines[0].get_xydata().T
+    assert np.all(np.abs(ra - pointing.ra.deg) < 1.0)
+    assert np.all(np.abs(dec - pointing.dec.deg) < 1.0)
+
+
+def test_plot_figure_and_axes() -> None:
+    """Test the figure= and axes= arguments.
+
+    Plotting onto an existing axes must reuse it, and giving both a figure
+    and an axes must fail.
+    """
+    camera = TestCamera.build()
+    figure = make_figure()
+    axes = camera.frames.plot(figure=figure)
+    assert axes is figure.axes[0]
+    reused = make_figure().add_subplot()
+    assert camera.frames.plot(axes=reused) is reused
+    assert len(reused.lines) == len(camera.detectors)
+    camera.frames.plot(axes=reused)
+    assert len(reused.lines) == 2 * len(camera.detectors)
+    with pytest.raises(TypeError, match="at most one of"):
+        camera.frames.plot(figure=make_figure(), axes=make_figure().add_subplot())
+
+
+def test_plot_errors() -> None:
+    """Test CameraFrameSet.plot argument validation."""
+    camera = TestCamera.build()
+    frames = camera.frames
+    with pytest.raises(FrameLookupError):
+        frames.plot(detectors=[99])
+    with pytest.raises(FrameLookupError):
+        frames.plot(FocalPlaneFrame(instrument="Other", unit=u.Unit("mm")))
+    unrelated = Transform.affine(
+        GeneralFrame(unit=u.Unit("mm")),
+        GeneralFrame(unit=u.Unit("mm")),
+        np.eye(3),
+    )
+    with pytest.raises(FrameLookupError, match="exactly one frame"):
+        frames.plot(unrelated)
+    # Both endpoints of this transform are known, so its other frame cannot
+    # be picked unambiguously.
+    with pytest.raises(FrameLookupError, match="exactly one frame"):
+        frames.plot(frames[frames.detector(1), frames.focal_plane()])

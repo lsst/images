@@ -73,6 +73,8 @@ test = [
 s3 = ["lsst-resources[s3]"]
 https = ["lsst-resources[https]"]
 gs = ["lsst-resources[gs]"]
+# Add feature for matplotlib plotting support.
+plots = ["matplotlib >= 3.7"]
 # Add feature for Piff PSF support.
 piff = ["tadpl[piff]"]
 # Add feature for Starlink NDF (HDS-on-HDF5) read/write support.
