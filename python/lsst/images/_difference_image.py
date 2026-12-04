@@ -868,7 +868,7 @@ class DifferenceImageSerializationModel[P: pydantic.BaseModel](VisitImageSeriali
     """A Pydantic model used to represent a serialized `DifferenceImage`."""
 
     SCHEMA_NAME: ClassVar[str] = "difference_image"
-    SCHEMA_VERSION: ClassVar[str] = "1.3.0"
+    SCHEMA_VERSION: ClassVar[str] = "1.4.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = DifferenceImage
 

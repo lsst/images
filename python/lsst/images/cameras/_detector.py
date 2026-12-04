@@ -92,8 +92,8 @@ class Orientation(pydantic.BaseModel, ser_json_inf_nan="constants"):
     focal_plane_x: float = pydantic.Field(description="Focal plane X coordinate of the reference position.")
     focal_plane_y: float = pydantic.Field(description="Focal plane Y coordinate of the reference position.")
     focal_plane_z: float = pydantic.Field(description="Focal plane Z coordinate of the reference position.")
-    pixel_reference_x: float = pydantic.Field(0.5, description="Pixel X coordinate of the reference point.")
-    pixel_reference_y: float = pydantic.Field(0.5, description="Pixel Y coordinate of the reference point.")
+    pixel_reference_x: float = pydantic.Field(-0.5, description="Pixel X coordinate of the reference point.")
+    pixel_reference_y: float = pydantic.Field(-0.5, description="Pixel Y coordinate of the reference point.")
     yaw: Quantity = pydantic.Field(
         default_factory=lambda: 0.0 * astropy.units.radian,
         description="Rotation about the Z axis.",
@@ -446,7 +446,7 @@ class DetectorSerializationModel(ArchiveTree):
     """Serialization model for `Detector`."""
 
     SCHEMA_NAME: ClassVar[str] = "detector"
-    SCHEMA_VERSION: ClassVar[str] = "1.1.0"
+    SCHEMA_VERSION: ClassVar[str] = "1.2.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = Detector
 
