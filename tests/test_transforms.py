@@ -453,44 +453,46 @@ def test_as_fits_wcs_unrepresentable_returns_none_not_keyerror() -> None:
     assert sky_projection.as_fits_wcs(bbox, allow_approximation=False) is None
 
 
-def test_detector_wcs(legacy_detector_wcs: dict[str, Any]) -> None:
-    """Test the Transform/SkyProjection representation of a detector WCS."""
+@pytest.mark.parametrize("near_origin", [False, True], ids=["subimage", "near-origin"])
+def test_detector_wcs(legacy_detector_wcs: dict[str, Any], near_origin: bool) -> None:
+    """Test the Transform/SkyProjection representation of a detector WCS.
+
+    We test at points in two boxes to cover points near (0, 0) and far from
+    it, without testing whole lot of points in between.
+    """
     legacy_wcs = legacy_detector_wcs["legacy_wcs"]
     wcs_bbox = legacy_detector_wcs["wcs_bbox"]
     subimage_bbox = legacy_detector_wcs["subimage_bbox"]
     detector_frame = DetectorFrame(**DP2_VISIT_DETECTOR_DATA_ID, bbox=wcs_bbox)
     sky_projection = SkyProjection.from_legacy(legacy_wcs, detector_frame)
     assert sky_projection.fits_approximation is not None
-    compare_sky_projection_to_legacy_wcs(sky_projection, legacy_wcs, detector_frame, subimage_bbox)
+    bbox = wcs_bbox.local[0:100, 0:100] if near_origin else subimage_bbox
+    compare_sky_projection_to_legacy_wcs(sky_projection, legacy_wcs, detector_frame, bbox)
     # When we convert from a legacy SkyWcs, the internal AST Mapping needs
     # to really be an AST FrameSet in order to be able to convert back.
     assert "Begin FrameSet" in sky_projection.show()
-    compare_sky_projection_to_legacy_wcs(
-        sky_projection, sky_projection.to_legacy(), detector_frame, subimage_bbox
-    )
+    compare_sky_projection_to_legacy_wcs(sky_projection, sky_projection.to_legacy(), detector_frame, bbox)
     assert "Begin FrameSet" in sky_projection.fits_approximation.show()
     compare_sky_projection_to_legacy_wcs(
         sky_projection.fits_approximation,
         sky_projection.fits_approximation.to_legacy(),
         detector_frame,
-        subimage_bbox,
+        bbox,
         is_fits=True,
     )
     with RoundtripJson(sky_projection, "SkyProjection") as roundtrip:
         pass
-    compare_sky_projection_to_legacy_wcs(roundtrip.result, legacy_wcs, detector_frame, subimage_bbox)
+    compare_sky_projection_to_legacy_wcs(roundtrip.result, legacy_wcs, detector_frame, bbox)
     # The AST FrameSet-ness needs to propagate through serialization.
     assert "Begin FrameSet" in roundtrip.result.show()
-    compare_sky_projection_to_legacy_wcs(
-        sky_projection, roundtrip.result.to_legacy(), detector_frame, subimage_bbox
-    )
+    compare_sky_projection_to_legacy_wcs(sky_projection, roundtrip.result.to_legacy(), detector_frame, bbox)
     with RoundtripJson(sky_projection.fits_approximation, "SkyProjection") as roundtrip:
         pass
     compare_sky_projection_to_legacy_wcs(
         roundtrip.result,
         legacy_wcs.getFitsApproximation(),
         detector_frame,
-        subimage_bbox,
+        bbox,
         is_fits=True,
     )
     assert "Begin FrameSet" in roundtrip.result.show()
@@ -498,24 +500,9 @@ def test_detector_wcs(legacy_detector_wcs: dict[str, Any]) -> None:
         sky_projection.fits_approximation,
         roundtrip.result.to_legacy(),
         detector_frame,
-        subimage_bbox,
+        bbox,
         is_fits=True,
     )
-
-
-def test_detector_wcs_full_bbox(legacy_detector_wcs: dict[str, Any]) -> None:
-    """Test that a from_legacy sky projection matchesthe legacy WCS over the
-    whole detector bbox, not just a subregion away from the origin.
-
-    We use a smaller box in most other tests for performance reasons, but this
-    one is more senstive to the precision floor close to the origin in
-    particular.
-    """
-    legacy_wcs = legacy_detector_wcs["legacy_wcs"]
-    wcs_bbox = legacy_detector_wcs["wcs_bbox"]
-    detector_frame = DetectorFrame(**DP2_VISIT_DETECTOR_DATA_ID, bbox=wcs_bbox)
-    sky_projection = SkyProjection.from_legacy(legacy_wcs, detector_frame)
-    compare_sky_projection_to_legacy_wcs(sky_projection, legacy_wcs, detector_frame, wcs_bbox)
 
 
 @dataclasses.dataclass
@@ -524,9 +511,6 @@ class _BroadcastTestData:
     SkyProjection.
     """
 
-    in_frame: DetectorFrame
-    out_frame: GeneralFrame
-    matrix: np.ndarray
     scalar_x: float
     scalar_y: float
     xv: list[int]
@@ -539,9 +523,6 @@ def broadcast_test_data() -> _BroadcastTestData:
     """Return shared inputs for broadcasting/scalar tests."""
     in_frame = DetectorFrame(instrument="Inst", visit=1, detector=1, bbox=Box.factory[0:20, 0:20])
     return _BroadcastTestData(
-        in_frame=in_frame,
-        out_frame=GeneralFrame(unit=u.pix),
-        matrix=np.array([[2.0, 0.5], [-0.3, 1.5]]),
         scalar_x=3.0,
         scalar_y=7.0,
         xv=[1, 2, 3],
@@ -585,10 +566,10 @@ def test_apply_forward_scalar(broadcast_test_data: _BroadcastTestData) -> None:
     )
 
 
-def test_apply_array_like_and_integer_input(broadcast_test_data: _BroadcastTestData) -> None:
-    """Verify that apply_forward accepts Python lists and integer-dtype
-    arrays, returning float64 ndarray results consistent with float64
-    array input.
+def test_apply_input_coercion_and_broadcast(broadcast_test_data: _BroadcastTestData) -> None:
+    """Verify that apply_forward coerces Python lists and integer-dtype
+    arrays to float64 ndarrays and broadcasts x and y like a NumPy ufunc,
+    in both 1-D and 2-D cases, with apply_inverse broadcasting as well.
     """
     t = broadcast_test_data.sky_proj.pixel_to_sky_transform
     # Python list input should return an ndarray.
@@ -606,13 +587,6 @@ def test_apply_array_like_and_integer_input(broadcast_test_data: _BroadcastTestD
     assert result_int.y.dtype == np.float64
     np.testing.assert_array_equal(result_int.x, ref.x)
     np.testing.assert_array_equal(result_int.y, ref.y)
-
-
-def test_apply_broadcast(broadcast_test_data: _BroadcastTestData) -> None:
-    """Verify that apply_forward and apply_inverse broadcast x and y like
-    a NumPy ufunc, in both 1-D and 2-D cases.
-    """
-    t = broadcast_test_data.sky_proj.pixel_to_sky_transform
     xv = np.array(broadcast_test_data.xv)
     yv = np.array(broadcast_test_data.yv + [7])
     # 1-D broadcast: array x, scalar y.
@@ -681,83 +655,58 @@ def test_sky_projection_broadcast(broadcast_test_data: _BroadcastTestData) -> No
     assert pix_world[0].shape == (3, 3, 4)
 
 
-def test_apply_xy_yx(broadcast_test_data: _BroadcastTestData) -> None:
-    """Verify that apply_forward, apply_inverse, and the _q variants accept
-    XY and YX positional arguments, producing results identical to the
-    equivalent x=/y= keyword calls.
+@pytest.mark.parametrize(
+    "method",
+    ["apply_forward", "apply_inverse", "apply_forward_q", "apply_inverse_q", "pixel_to_sky"],
+)
+def test_xy_yx_positional_arguments(broadcast_test_data: _BroadcastTestData, method: str) -> None:
+    """Verify that Transform's apply methods and SkyProjection.pixel_to_sky
+    accept XY and YX positional arguments, producing results identical to
+    the equivalent x=/y= keyword calls, and reject mixed forms.
     """
     p = broadcast_test_data
     t = p.sky_proj.pixel_to_sky_transform
-    sx, sy = p.scalar_x, p.scalar_y
-    xv, yv = np.array(p.xv, dtype=float), np.array(p.yv, dtype=float)
+    call = p.sky_proj.pixel_to_sky if method == "pixel_to_sky" else getattr(t, method)
+    # Input samples in each method's own domain: pixels for the forward
+    # methods, their sky images for the inverse ones, Quantity-wrapped for
+    # the _q variants.
+    px = np.array(p.xv, dtype=float)
+    py = np.array(p.yv, dtype=float)
+    sky_xy = t.apply_forward(x=px, y=py)
+    fwd_scalar = t.apply_forward(x=p.scalar_x, y=p.scalar_y)
+    fwd_q_scalar = t.apply_forward_q(x=p.scalar_x * t.in_frame.unit, y=p.scalar_y * t.in_frame.unit)
+    inputs = {
+        "apply_forward": ((p.scalar_x, p.scalar_y), (px, py)),
+        "apply_inverse": ((fwd_scalar.x, fwd_scalar.y), (sky_xy.x, sky_xy.y)),
+        "apply_forward_q": (
+            (p.scalar_x * t.in_frame.unit, p.scalar_y * t.in_frame.unit),
+            (px * t.in_frame.unit, py * t.in_frame.unit),
+        ),
+        "apply_inverse_q": (
+            (fwd_q_scalar.x, fwd_q_scalar.y),
+            (sky_xy.x * t.out_frame.unit, sky_xy.y * t.out_frame.unit),
+        ),
+        "pixel_to_sky": ((p.scalar_x, p.scalar_y), (px, py)),
+    }
+    (a, b), (ax, ay) = inputs[method]
 
-    # --- apply_forward: scalar ---
-    ref_fwd = t.apply_forward(x=sx, y=sy)
-    assert t.apply_forward(XY(sx, sy)) == ref_fwd
-    assert t.apply_forward(YX(sy, sx)) == ref_fwd
+    def assert_same(result: Any, expected: Any) -> None:
+        if isinstance(expected, SkyCoord):
+            assert_values_equal(result, expected, atol=1e-13 * u.deg)
+        else:
+            assert_values_equal(result.x, expected.x, rtol=1e-12)
+            assert_values_equal(result.y, expected.y, rtol=1e-12)
 
-    # --- apply_forward: array ---
-    ref_fwd_arr = t.apply_forward(x=xv, y=yv)
-    np.testing.assert_array_equal(t.apply_forward(XY(xv, yv)).x, ref_fwd_arr.x)
-    np.testing.assert_array_equal(t.apply_forward(YX(yv, xv)).x, ref_fwd_arr.x)
-
-    # --- apply_inverse: scalar ---
-    ref_inv = t.apply_inverse(x=ref_fwd.x, y=ref_fwd.y)
-    assert t.apply_inverse(XY(ref_fwd.x, ref_fwd.y)) == ref_inv
-    assert t.apply_inverse(YX(ref_fwd.y, ref_fwd.x)) == ref_inv
-
-    # --- apply_forward_q: scalar ---
-    x_q = sx * t.in_frame.unit
-    y_q = sy * t.in_frame.unit
-    ref_fwd_q = t.apply_forward_q(x=x_q, y=y_q)
-    result_q = t.apply_forward_q(XY(x_q, y_q))
-    np.testing.assert_allclose(result_q.x.value, ref_fwd_q.x.value, atol=1e-12)
-    result_q_yx = t.apply_forward_q(YX(y_q, x_q))
-    np.testing.assert_allclose(result_q_yx.x.value, ref_fwd_q.x.value, atol=1e-12)
-
-    # --- apply_inverse_q: scalar ---
-    ref_inv_q = t.apply_inverse_q(x=ref_fwd_q.x, y=ref_fwd_q.y)
-    result_inv_q = t.apply_inverse_q(XY(ref_fwd_q.x, ref_fwd_q.y))
-    np.testing.assert_allclose(result_inv_q.x.value, ref_inv_q.x.value, atol=1e-12)
-
-    # --- TypeError on bad combinations ---
+    assert_same(call(XY(a, b)), call(x=a, y=b))
+    assert_same(call(YX(b, a)), call(x=a, y=b))
+    assert_same(call(XY(ax, ay)), call(x=ax, y=ay))
+    assert_same(call(YX(ay, ax)), call(x=ax, y=ay))
     with pytest.raises(TypeError):
-        t.apply_forward(XY(sx, sy), x=sx)
+        call(XY(a, b), x=a)
     with pytest.raises(TypeError):
-        t.apply_forward(YX(sy, sx), y=sy)
+        call(YX(b, a), y=b)
     with pytest.raises(TypeError):
-        t.apply_forward()
-
-
-def test_pixel_to_sky_xy_yx(broadcast_test_data: _BroadcastTestData) -> None:
-    """Verify that SkyProjection.pixel_to_sky accepts XY and YX positional
-    arguments, producing results identical to the x=/y= keyword form.
-    """
-    p = broadcast_test_data
-    sx, sy = p.scalar_x, p.scalar_y
-    xv, yv = np.array(p.xv, dtype=float), np.array(p.yv, dtype=float)
-
-    # Scalar XY and YX.
-    ref_scalar = p.sky_proj.pixel_to_sky(x=sx, y=sy)
-    result_xy = p.sky_proj.pixel_to_sky(XY(sx, sy))
-    result_yx = p.sky_proj.pixel_to_sky(YX(sy, sx))
-    np.testing.assert_allclose(result_xy.ra.rad, ref_scalar.ra.rad, atol=1e-12)
-    np.testing.assert_allclose(result_yx.ra.rad, ref_scalar.ra.rad, atol=1e-12)
-
-    # Array XY and YX.
-    ref_array = p.sky_proj.pixel_to_sky(x=xv, y=yv)
-    result_xy_arr = p.sky_proj.pixel_to_sky(XY(xv, yv))
-    result_yx_arr = p.sky_proj.pixel_to_sky(YX(yv, xv))
-    np.testing.assert_allclose(result_xy_arr.ra.rad, ref_array.ra.rad, atol=1e-12)
-    np.testing.assert_allclose(result_yx_arr.ra.rad, ref_array.ra.rad, atol=1e-12)
-
-    # TypeError on bad combinations.
-    with pytest.raises(TypeError):
-        p.sky_proj.pixel_to_sky(XY(sx, sy), x=sx)
-    with pytest.raises(TypeError):
-        p.sky_proj.pixel_to_sky(YX(sy, sx), y=sy)
-    with pytest.raises(TypeError):
-        p.sky_proj.pixel_to_sky()
+        call()
 
 
 def _rotated_tan(rot_deg: float, *, crval2: float = 30.0, scale_y: float = 0.2) -> SkyProjection:
@@ -941,8 +890,9 @@ def test_sky_projection_astropy_view_pixel_bounds() -> None:
     assert sky_projection.as_astropy().pixel_bounds is None
 
 
-def test_sky_projection_describe_origin_pixel_is_a_last_resort() -> None:
-    """The origin pixel appears only when no bounding box can be had.
+def test_sky_projection_describe_origin_pixel() -> None:
+    """The origin pixel appears only when no bounding box can be had, and
+    then reports pixel (0, 0)'s actual sky position.
 
     Pixel (0, 0) is not a reference point of a projection, so it is reported
     only when neither the caller nor the projection itself supplies a box to
@@ -968,20 +918,13 @@ def test_sky_projection_describe_origin_pixel_is_a_last_resort() -> None:
     assert origin.role is FieldRole.DERIVED
     assert origin.value.startswith("(x=0, y=0) →")
 
-
-def test_sky_projection_describe_origin_pixel_matches_transform() -> None:
-    """The origin-pixel field reports pixel (0, 0)'s actual sky position."""
-    sky_projection = _rotated_tan(0.0)
-    assert sky_projection.pixel_bounds is None
-
-    report = sky_projection.describe()
-    ref = next(f for f in report.fields if f.label == "origin pixel")
-    sky00 = sky_projection.pixel_to_sky(x=0, y=0)
-    # Sexagesimal (hms/dms) and labeled decimal degrees both appear.
-    assert sky00.ra.to_string(unit=u.hour, sep="hms", pad=True, precision=1) in ref.value
-    assert sky00.dec.to_string(sep="dms", pad=True, alwayssign=True, precision=0) in ref.value
-    assert f"RA {sky00.ra.deg:.6f}°" in ref.value
-    assert f"Dec {sky00.dec.deg:+.6f}°" in ref.value
+    # The field reports pixel (0, 0)'s actual sky position, in both
+    # sexagesimal (hms/dms) and labeled decimal degrees.
+    sky00 = unbounded.pixel_to_sky(x=0, y=0)
+    assert sky00.ra.to_string(unit=u.hour, sep="hms", pad=True, precision=1) in origin.value
+    assert sky00.dec.to_string(sep="dms", pad=True, alwayssign=True, precision=0) in origin.value
+    assert f"RA {sky00.ra.deg:.6f}°" in origin.value
+    assert f"Dec {sky00.dec.deg:+.6f}°" in origin.value
 
 
 def test_frame_describe_preserves_pydantic_repr() -> None:
