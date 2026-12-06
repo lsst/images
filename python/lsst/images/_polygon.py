@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-__all__ = ("Polygon", "Region", "RegionDomainError", "RegionSerializationModel")
+__all__ = ("InvalidRegionError", "Polygon", "Region", "RegionDomainError", "RegionSerializationModel")
 
 from typing import TYPE_CHECKING, Any, Literal, Self, assert_type, cast, final, overload
 
@@ -21,6 +21,7 @@ import pydantic
 import pydantic_core.core_schema as pcs
 import shapely
 from pydantic.json_schema import JsonSchemaValue
+from shapely.validation import explain_validity
 
 from ._geom import XY, YX, Bounds, Box
 from .describe import DescribableMixin, DescribeOptions, Report, ReportField
@@ -37,8 +38,15 @@ if TYPE_CHECKING:
 
 
 class RegionDomainError(ValueError):
-    """Exception raised when a region is transformed to non-finite
-    coordinates, i.e. it lies outside the domain of the transform.
+    """Exception raised when a region cannot be transformed, either because
+    it lies outside the domain of the transform or because the transformed
+    coordinates do not describe a valid region.
+    """
+
+
+class InvalidRegionError(ValueError):
+    """Exception raised when a region is constructed from coordinates that do
+    not describe a valid region, such as a ring that crosses itself.
     """
 
 
@@ -50,9 +58,18 @@ class Region(DescribableMixin):
     ----------
     geometry
         A polygon or multi-polygon from the Shapely library.
+
+    Raises
+    ------
+    InvalidRegionError
+        Raised if ``geometry`` is not a geometrically valid region, as a
+        ring that crosses itself is.  Empty regions are valid.
     """
 
     def __init__(self, geometry: shapely.Polygon | shapely.MultiPolygon) -> None:
+        reason = explain_validity(geometry)
+        if reason != "Valid Geometry":
+            raise InvalidRegionError(f"Region {geometry.wkt} is not valid: {reason}.")
         self._impl = geometry
 
     @property
@@ -359,13 +376,16 @@ class Region(DescribableMixin):
         ------
         RegionDomainError
             Raised if any transformed vertex is not finite, as happens when
-            the region lies outside the domain of a projection.
+            the region lies outside the domain of a projection, or if the
+            transformed coordinates do not describe a valid region, as a
+            singular or folding transform produces.
 
         Notes
         -----
         This applies the transform to all vertices, assuming that the
         transform is close enough to affine that the topology of the geometry
         does not change and straight-line edges do not need to be subsampled.
+        The validity of the result is what confirms that assumption.
         """
 
         def wrapper(x: np.ndarray, y: np.ndarray) -> XY[np.ndarray]:
@@ -374,10 +394,16 @@ class Region(DescribableMixin):
                 raise RegionDomainError(f"Region {self} transforms to non-finite coordinates.")
             return result
 
-        return Region(
-            # Shapely overloads don't seem to have been annotated rigorously
-            shapely.transform(self._impl, wrapper, interleaved=False)  # type: ignore[arg-type]
-        ).try_to_polygon()
+        try:
+            transformed = shapely.transform(
+                # Shapely overloads are not annotated rigorously
+                self._impl,
+                wrapper,  # type: ignore[arg-type]
+                interleaved=False,
+            )
+            return Region(transformed).try_to_polygon()
+        except InvalidRegionError as err:
+            raise RegionDomainError(f"Region {self} transforms to an invalid region.") from err
 
     def serialize(self) -> RegionSerializationModel:
         """Serialize the region to a Pydantic model.
@@ -420,14 +446,26 @@ class Polygon(Region):
         The x coordinates of the vertices of the polygon.
     y_vertices
         The y coordinate of the vertices of the polygon.
+
+    Raises
+    ------
+    InvalidRegionError
+        Raised if the vertices do not describe a valid polygon, as vertices
+        crossing themselves do.
     """
 
     def __init__(self, *, x_vertices: npt.ArrayLike, y_vertices: npt.ArrayLike) -> None:
-        self._vertices = np.stack(
+        vertices = np.stack(
             [np.asarray(x_vertices).flat, np.asarray(y_vertices).flat], dtype=np.float64
         ).transpose()
-        self._vertices.flags.writeable = False
-        super().__init__(shapely.Polygon(self._vertices))
+        # Shapely rings repeat their first vertex at the end, so dropping a
+        # repeated last vertex keeps one entry per corner however the polygon
+        # was made -- including by Region.transform and from_legacy.
+        if len(vertices) > 1 and np.array_equal(vertices[0], vertices[-1]):
+            vertices = vertices[:-1]
+        vertices.flags.writeable = False
+        self._vertices = vertices
+        super().__init__(shapely.Polygon(vertices))
 
     @staticmethod
     def from_box(box: Box) -> Polygon:
@@ -458,6 +496,9 @@ class Polygon(Region):
     def x_vertices(self) -> np.ndarray:
         """The x coordinates of the vertices of the polygon.
 
+        There is one entry per corner: a vertex repeating the first one to
+        close the ring is dropped.
+
         This is a read-only array; polygons are immutable.
         """
         return self._vertices[:, 0]
@@ -469,6 +510,12 @@ class Polygon(Region):
         This is a read-only array; polygons are immutable.
         """
         return self._vertices[:, 1]
+
+    @property
+    def is_ccw(self) -> bool:
+        """Whether the vertices run counter-clockwise (`bool`)."""
+        assert isinstance(self._impl, shapely.Polygon), "A Polygon holds a single polygon."
+        return bool(self._impl.exterior.is_ccw)
 
     @property
     def centroid(self) -> XY[float]:

@@ -24,6 +24,7 @@ from lsst.images import (
     YX,
     Box,
     GeneralFrame,
+    InvalidRegionError,
     NoOverlapError,
     Polygon,
     Region,
@@ -129,10 +130,56 @@ def test_transform() -> None:
     assert isinstance(tp, Polygon)
     assert_values_equal(tp.area, polygon.area * np.linalg.det(matrix), rtol=1e-5)
     xyt = t.apply_forward(x=polygon.x_vertices, y=polygon.y_vertices)
-    # Slicing below is because shapely sometimes adds a duplicate closing
-    # vertex.
-    assert_values_equal(tp.x_vertices[: len(xyt.x)], xyt.x, rtol=1e-14)
-    assert_values_equal(tp.y_vertices[: len(xyt.y)], xyt.y, rtol=1e-14)
+    assert_values_equal(tp.x_vertices, xyt.x, rtol=1e-14)
+    assert_values_equal(tp.y_vertices, xyt.y, rtol=1e-14)
+    assert tp.n_vertices == polygon.n_vertices
+
+
+def test_closing_vertex() -> None:
+    """Test that the closing vertex isn't repeated in Polygon's accessors,
+    even if that's what shapely does under the hood.
+    """
+    x_vertices = [32.0, 31.0, 50.0, 53.0]
+    y_vertices = [-5.0, 7.0, 7.2, -4.8]
+    open_ring = Polygon(x_vertices=x_vertices, y_vertices=y_vertices)
+    closed_ring = Polygon(
+        x_vertices=[*x_vertices, x_vertices[0]],
+        y_vertices=[*y_vertices, y_vertices[0]],
+    )
+    assert closed_ring == open_ring
+    assert closed_ring.n_vertices == open_ring.n_vertices == 4
+    assert_values_equal(closed_ring.x_vertices, open_ring.x_vertices)
+    assert_values_equal(closed_ring.y_vertices, open_ring.y_vertices)
+    identity = Transform.affine(GeneralFrame(unit=u.pix), GeneralFrame(unit=u.pix), np.eye(2))
+    assert open_ring.transform(identity).n_vertices == 4
+    assert Polygon.from_box(Box.factory[0:4, 0:6]).convex_hull().n_vertices == 4
+
+
+def test_invalid_regions_rejected() -> None:
+    """Test that coordinates which do not describe a valid region raise."""
+    square = Polygon.from_box(Box.factory[0:4, 0:6])
+    with pytest.raises(InvalidRegionError, match="Self-intersection"):
+        Polygon(x_vertices=[0.0, 1.0, 0.0, 1.0], y_vertices=[0.0, 1.0, 1.0, 0.0])
+    # A ring enclosing no area is invalid, not a polygon of zero area.
+    with pytest.raises(InvalidRegionError, match="Self-intersection"):
+        Polygon(x_vertices=[0.0, 1.0, 2.0, 3.0], y_vertices=[0.0, 1.0, 2.0, 3.0])
+    singular = Transform.affine(GeneralFrame(unit=u.pix), GeneralFrame(unit=u.pix), np.zeros((2, 2)))
+    with pytest.raises(RegionDomainError):
+        square.transform(singular)
+
+
+def test_is_ccw() -> None:
+    """Test that ``is_ccw`` reports the vertex order, and that transforming a
+    polygon flips it exactly when the transform's determinant is negative.
+    """
+    square = Polygon.from_box(Box.factory[0:4, 0:6])
+    # from_box runs its ring clockwise.
+    assert not square.is_ccw
+    identity = Transform.affine(GeneralFrame(unit=u.pix), GeneralFrame(unit=u.pix), np.eye(2))
+    assert square.transform(identity).is_ccw is square.is_ccw
+    mirrored = Transform.affine(GeneralFrame(unit=u.pix), GeneralFrame(unit=u.pix), np.diag([-1.0, 1.0]))
+    assert square.transform(mirrored).is_ccw is not square.is_ccw
+    assert Polygon(x_vertices=[0.0, 1.0, 1.0, 0.0], y_vertices=[0.0, 0.0, 1.0, 1.0]).is_ccw
 
 
 def test_transform_outside_domain() -> None:
