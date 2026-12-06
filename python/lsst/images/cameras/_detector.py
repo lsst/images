@@ -107,6 +107,77 @@ class Orientation(pydantic.BaseModel, ser_json_inf_nan="constants"):
         description="Rotation about the X axis (as defined after applying 'yaw' and 'pitch').",
     )
 
+    @classmethod
+    def centered_at(
+        cls,
+        *,
+        x: astropy.units.Quantity,
+        y: astropy.units.Quantity,
+        bbox: Box,
+        yaw: Quantity = 0.0 * astropy.units.radian,
+        focal_plane_unit: astropy.units.UnitBase = astropy.units.mm,
+    ) -> Orientation:
+        """Construct an `Orientation` instance by tying its center to focal
+        plane position.
+
+        Parameters
+        ----------
+        x
+            Focal plane X coordinate to place the center of ``bbox`` at.
+        y
+            Focal plane Y coordinate to place the center of ``bbox`` at.
+        bbox
+            Bounding box of the detector's pixel grid.  Its center becomes
+            the pixel reference point.
+        yaw
+            Counter-clockwise rotation of the pixel grid about ``(x, y)``.
+        focal_plane_unit
+            Unit of length the focal plane coordinates are expressed in.
+        """
+        reference = bbox.center
+        return cls(
+            focal_plane_x=x.to_value(focal_plane_unit),
+            focal_plane_y=y.to_value(focal_plane_unit),
+            focal_plane_z=0.0,
+            pixel_reference_x=reference.x,
+            pixel_reference_y=reference.y,
+            yaw=yaw,
+        )
+
+    def to_transform(
+        self,
+        detector_frame: DetectorFrame,
+        focal_plane_frame: FocalPlaneFrame,
+        pixel_size: astropy.units.Quantity,
+    ) -> Transform[DetectorFrame, FocalPlaneFrame]:
+        """Construct the affine transform this orientation implies between
+        a detector pixel frame and a focal plane frame.
+
+        Parameters
+        ----------
+        detector_frame
+            Frame of detector pixel coordinates.
+        focal_plane_frame
+            Focal plane frame to map onto.
+        pixel_size
+            Nominal pixel size (assumed square), with units convertible to
+            ``focal_plane_frame.unit``.
+
+        Returns
+        -------
+        transform : `~lsst.images.Transform`
+            Transform mapping pixel coordinates to focal plane coordinates.
+        """
+        yaw = self.yaw.to_value(astropy.units.radian)
+        rotation = np.array([[np.cos(yaw), -np.sin(yaw)], [np.sin(yaw), np.cos(yaw)]])
+        reference = np.array([self.pixel_reference_x, self.pixel_reference_y])
+        scale = pixel_size.to_value(focal_plane_frame.unit)
+        matrix = np.eye(3)
+        matrix[:2, :2] = scale * rotation
+        shift = np.array([self.focal_plane_x, self.focal_plane_y]) - scale * (rotation @ reference)
+        matrix[:2, 2] = shift
+        return Transform.affine(detector_frame, focal_plane_frame, matrix)
+
     def to_legacy(self) -> LegacyOrientation:
         """Convert to `lsst.afw.cameraGeom.Orientation`."""
         from lsst.afw.cameraGeom import Orientation as LegacyOrientation

@@ -22,6 +22,7 @@ import pydantic
 import pytest
 
 from lsst.images import (
+    XY,
     YX,
     Box,
     DetectorFrame,
@@ -37,6 +38,7 @@ from lsst.images.cameras import (
     CameraFrameSet,
     CameraFrameSetSerializationModel,
     Detector,
+    Orientation,
     ReadoutCorner,
 )
 from lsst.images.describe import DescribableMixin, Report
@@ -52,6 +54,7 @@ from lsst.images.tests import (
     DP2_VISIT_DETECTOR_DATA_ID,
     RoundtripFits,
     RoundtripJson,
+    assert_values_equal,
     check_transform,
     compare_amplifier_to_legacy,
     compare_detector_to_legacy,
@@ -166,6 +169,122 @@ def test_expanded_detector_roundtrip(legacy_camera_data: dict[str, Any]) -> None
         pass
     compare_detector_to_legacy(roundtrip.result, legacy_camera_detector, is_raw_assembled=False)
     compare_detector_to_legacy(roundtrip.result, legacy_detector, is_raw_assembled=True)
+
+
+@pytest.mark.parametrize("yaw_degrees", [0.0, 37.0, 90.0, 180.0, -45.0])
+def test_orientation_centered_at(yaw_degrees: float) -> None:
+    """Test that ``centered_at`` places the pixel grid's center pixel at
+    the given point (at any compatible unit) and rotates about it.
+    """
+    bbox = Box.from_shape(YX(y=40, x=64))
+    center_x = 1.5 * u.mm
+    center_y = -0.75 * u.mm
+    pixel_size = 0.0125 * u.mm
+    yaw = yaw_degrees * u.deg
+    orientation = Orientation.centered_at(x=center_x, y=center_y, bbox=bbox, yaw=yaw)
+    assert_values_equal(orientation.pixel_reference_x, bbox.center.x, label="pixel reference x")
+    assert_values_equal(orientation.pixel_reference_y, bbox.center.y, label="pixel reference y")
+    assert_values_equal(orientation.focal_plane_x, 1.5, label="focal plane x")
+    assert_values_equal(orientation.focal_plane_y, -0.75, label="focal plane y")
+    # The unit of the stored coordinates follows focal_plane_unit.
+    microns = Orientation.centered_at(x=center_x, y=center_y, bbox=bbox, yaw=yaw, focal_plane_unit=u.um)
+    assert_values_equal(microns.focal_plane_x, 1500.0, atol=1.0e-9, label="focal plane x in microns")
+    assert_values_equal(microns.focal_plane_y, -750.0, atol=1.0e-9, label="focal plane y in microns")
+    # Arriving in different units makes no difference (up to the float
+    # round trip through the unit conversion).
+    from_microns = Orientation.centered_at(x=center_x.to(u.um), y=center_y.to(u.um), bbox=bbox, yaw=yaw)
+    assert_values_equal(from_microns.focal_plane_x, 1.5, atol=1.0e-12, label="focal plane x from microns")
+    assert_values_equal(from_microns.focal_plane_y, -0.75, atol=1.0e-12, label="focal plane y from microns")
+    assert_values_equal(from_microns.pixel_reference_x, orientation.pixel_reference_x, label="reference x")
+    assert_values_equal(from_microns.pixel_reference_y, orientation.pixel_reference_y, label="reference y")
+    assert_values_equal(from_microns.yaw, orientation.yaw, wrap_angles=True, label="yaw")
+    # The reference pixel lands on the given center, and pixel axes rotate
+    # counter-clockwise by yaw.  The expected positions come from the
+    # definition of that rotation rather than from this package.
+    instrument = "Cam"
+    detector_frame = DetectorFrame(instrument=instrument, detector=1, bbox=bbox)
+    focal_plane_frame = FocalPlaneFrame(instrument=instrument, unit=u.Unit("mm"))
+    transform = orientation.to_transform(detector_frame, focal_plane_frame, pixel_size)
+    pitch = pixel_size.to_value(u.mm)
+    cosine = np.cos(yaw.to_value(u.rad))
+    sine = np.sin(yaw.to_value(u.rad))
+    # The reference pixel plus offsets along each pixel axis and an interior
+    # point, so neither column of the rotation can be wrong on its own.
+    offsets = XY(x=np.array([0.0, 1.0, 0.0, 2.5]), y=np.array([0.0, 0.0, 1.0, -1.5]))
+    pixel_xy = XY(
+        x=orientation.pixel_reference_x + offsets.x,
+        y=orientation.pixel_reference_y + offsets.y,
+    )
+    focal_plane_xy = XY(
+        x=1.5 + pitch * (cosine * offsets.x - sine * offsets.y),
+        y=-0.75 + pitch * (sine * offsets.x + cosine * offsets.y),
+    )
+    check_transform(
+        transform,
+        pixel_xy,
+        focal_plane_xy,
+        detector_frame,
+        focal_plane_frame,
+        in_atol=1.0e-9 * u.pix,
+        out_atol=1.0e-12 * u.mm,
+    )
+
+
+@pytest.mark.parametrize("yaw_degrees", [0.0, 37.0, 90.0, 180.0, -45.0])
+def test_orientation_to_transform_matches_legacy(yaw_degrees: float) -> None:
+    """Test that the affine transform an `Orientation` implies agrees with
+    the one afw derives from the same orientation and pixel size.
+    """
+    try:
+        from lsst.afw.cameraGeom import FOCAL_PLANE, PIXELS, Camera
+        from lsst.afw.cameraGeom import DetectorType as LegacyDetectorType
+        from lsst.geom import Box2I, Extent2D, Extent2I, Point2D, Point2I
+    except ImportError:
+        pytest.skip("afw is not available.")
+
+    shape = YX(y=40, x=64)
+    # Microns rather than millimeters to exercise the unit conversion.
+    pixel_size = 12.5 * u.um
+    # A reference point that is neither the corner nor the center of the
+    # grid, so a shift error cannot hide behind the rotation.
+    orientation = Orientation(
+        focal_plane_x=12.5,
+        focal_plane_y=-30.25,
+        focal_plane_z=0.0,
+        pixel_reference_x=31.7,
+        pixel_reference_y=19.25,
+        yaw=yaw_degrees * u.deg,
+    )
+    instrument = "Cam"
+    camera_builder = Camera.Builder(instrument)
+    detector_builder = camera_builder.add("A", 1)
+    detector_builder.setBBox(Box2I(Point2I(0, 0), Extent2I(shape.x, shape.y)))
+    detector_builder.setType(LegacyDetectorType.SCIENCE)
+    detector_builder.setOrientation(orientation.to_legacy())
+    detector_builder.setPixelSize(Extent2D(pixel_size.to_value(u.mm), pixel_size.to_value(u.mm)))
+    legacy_detector = camera_builder.finish()[1]
+    legacy_transform = legacy_detector.getTransform(PIXELS, FOCAL_PLANE)
+    detector_frame = DetectorFrame(instrument=instrument, detector=1, bbox=Box.from_shape(shape))
+    focal_plane_frame = FocalPlaneFrame(instrument=instrument, unit=u.Unit("mm"))
+    transform = orientation.to_transform(detector_frame, focal_plane_frame, pixel_size)
+    pixel_xy = XY(
+        x=np.array(
+            [orientation.pixel_reference_x, 0.0, float(shape.x - 1), 0.0, orientation.pixel_reference_x]
+        ),
+        y=np.array(
+            [orientation.pixel_reference_y, 0.0, float(shape.y - 1), orientation.pixel_reference_y, 0.0]
+        ),
+    )
+    legacy_points = [Point2D(x, y) for x, y in zip(pixel_xy.x, pixel_xy.y, strict=True)]
+    check_transform(
+        transform,
+        pixel_xy,
+        legacy_points_to_xy_array([legacy_transform.applyForward(p) for p in legacy_points]),
+        detector_frame,
+        focal_plane_frame,
+        in_atol=1.0e-9 * u.pix,
+        out_atol=1.0e-12 * u.mm,
+    )
 
 
 def test_as_flips() -> None:
