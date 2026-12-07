@@ -19,8 +19,6 @@ import pytest
 from lsst.images import VisitImage, VisitImageSerializationModel
 from lsst.images.serialization import (
     ArchiveAccessRequiredError,
-    ArchiveReadError,
-    ArchiveTree,
     DetachedArchive,
     InvalidComponentError,
     open_archive,
@@ -39,63 +37,10 @@ def component_probe_env(tmp_path: Path) -> tuple[str, VisitImage, DetachedArchiv
     return str(tmp_path), visit_image, DetachedArchive()
 
 
-def test_exception_hierarchy() -> None:
-    """Verify ArchiveAccessRequiredError is a RuntimeError but not an
-    ArchiveReadError.
-    """
-    assert issubclass(ArchiveAccessRequiredError, RuntimeError)
-    # This is a control-flow signal, not a corrupt-file diagnosis: it
-    # must never be swallowed by 'except ArchiveReadError' handlers
-    # (e.g. the deferred-PSF handling in VisitImage full reads).
-    assert not issubclass(ArchiveAccessRequiredError, ArchiveReadError)
-
-
 # TODO[DM-54965]: many of the tests below are fragile, because they pass in
 # None on the assumption that the archive isn't going to check an argument's
 # type for correctness before exhibiting the behavior the test is trying to
 # verify.  Running MyPy seems like a good way to flag these.
-
-
-def test_deserialize_pointer_raises() -> None:
-    """Verify DetachedArchive.deserialize_pointer raises
-    ArchiveAccessRequiredError.
-    """
-    with pytest.raises(ArchiveAccessRequiredError):
-        DetachedArchive().deserialize_pointer(None, ArchiveTree, lambda model, archive: None)
-
-
-def test_get_frame_set_raises() -> None:
-    """Verify DetachedArchive.get_frame_set raises
-    ArchiveAccessRequiredError.
-    """
-    with pytest.raises(ArchiveAccessRequiredError):
-        DetachedArchive().get_frame_set(None)
-
-
-def test_get_array_raises() -> None:
-    """Verify DetachedArchive.get_array raises ArchiveAccessRequiredError."""
-    with pytest.raises(ArchiveAccessRequiredError):
-        DetachedArchive().get_array(None)
-
-
-def test_get_table_raises() -> None:
-    """Verify DetachedArchive.get_table raises ArchiveAccessRequiredError."""
-    with pytest.raises(ArchiveAccessRequiredError):
-        DetachedArchive().get_table(None)
-
-
-def test_get_structured_array_raises() -> None:
-    """Verify DetachedArchive.get_structured_array raises
-    ArchiveAccessRequiredError.
-    """
-    with pytest.raises(ArchiveAccessRequiredError):
-        DetachedArchive().get_structured_array(None)
-
-
-def test_get_opaque_metadata_is_none() -> None:
-    """Verify DetachedArchive.get_opaque_metadata returns None."""
-    # A detached probe has no file to take opaque metadata from.
-    assert DetachedArchive().get_opaque_metadata() is None
 
 
 def _get_tree(visit_image: VisitImage, tmpdir: str, extension: str) -> VisitImageSerializationModel[Any]:

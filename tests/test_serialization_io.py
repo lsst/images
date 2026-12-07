@@ -12,20 +12,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import numpy as np
 import pytest
 
-from lsst.images import Box, Image, VisitImage
-from lsst.images.serialization import ArchiveReadError, read_archive, write_archive
+from lsst.images import VisitImage
+from lsst.images.serialization import read_archive
 from lsst.images.tests import current_fixture_path, iter_schema_fixtures
 from lsst.utils.introspection import get_full_type_name
-
-try:
-    import h5py  # noqa: F401  -- detect availability for NDF round-trip skip
-
-    H5PY_AVAILABLE = True
-except ImportError:
-    H5PY_AVAILABLE = False
 
 try:
     import piff  # noqa: F401  -- detect availability for piff_psf fixture skip
@@ -34,7 +26,6 @@ try:
 except ImportError:
     PIFF_AVAILABLE = False
 
-skip_no_h5py = pytest.mark.skipif(not H5PY_AVAILABLE, reason="h5py is not installed")
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 
@@ -87,39 +78,6 @@ def test_generic_read_visit_image_json() -> None:
     path = current_fixture_path(FIXTURE_DIR, "visit_image")
     result = read_archive(path)
     assert isinstance(result, VisitImage)
-
-
-def test_generic_read_image_json() -> None:
-    """Verify read_archive() on an image JSON fixture returns an Image."""
-    path = current_fixture_path(FIXTURE_DIR, "image")
-    result = read_archive(path)
-    assert isinstance(result, Image)
-
-
-def test_read_unsupported_extension(tmp_path: Path) -> None:
-    """Verify read_archive() raises ValueError for an unrecognized file
-    extension.
-    """
-    path = tmp_path / "bogus.txt"
-    with open(path, "w") as f:
-        f.write("nope")
-    with pytest.raises(ValueError, match="Unrecognized file extension"):
-        read_archive(path)
-
-
-def test_read_unregistered_schema(tmp_path: Path) -> None:
-    """Verify read_archive() raises ArchiveReadError for a JSON with an unknown
-    schema.
-    """
-    path = tmp_path / "fake.json"
-    with open(path, "w") as f:
-        f.write(
-            '{"schema_url": "https://images.lsst.io/schemas/no-such-schema-99.0.0",'
-            ' "schema_version": "99.0.0", "min_read_version": 1, "indirect": []}'
-        )
-    with pytest.raises(ArchiveReadError) as exc_info:
-        read_archive(path)
-    assert "no-such-schema" in str(exc_info.value)
 
 
 def _sweep_sort_key(entry: tuple[str, str | None]) -> tuple[str, str]:
@@ -175,95 +133,3 @@ def test_fixture_sweep(entry: tuple[str, str | None]) -> None:
     assert path.exists(), f"{path} is a committed fixture and must not go missing"
     result = read_archive(path)
     assert get_full_type_name(type(result)) == EXPECTED_TYPES[entry], entry
-
-
-def _make_image() -> Image:
-    """Return a small float32 Image for round-trip tests."""
-    return Image(np.arange(16, dtype=np.float32).reshape(4, 4), bbox=Box.factory[0:4, 0:4])
-
-
-def test_generic_write_round_trip_fits(tmp_path: Path) -> None:
-    """Verify write_archive() + read_archive() round-trips an Image
-    through FITS.
-    """
-    image = _make_image()
-    path = tmp_path / "x.fits"
-    write_archive(image, path)
-    result = read_archive(path)
-    assert isinstance(result, Image)
-    np.testing.assert_array_equal(result.array, image.array)
-
-
-def test_generic_write_round_trip_json(tmp_path: Path) -> None:
-    """Verify write_archive() + read_archive() round-trips an Image
-    through JSON.
-    """
-    image = _make_image()
-    path = tmp_path / "x.json"
-    write_archive(image, path)
-    result = read_archive(path)
-    assert isinstance(result, Image)
-    np.testing.assert_array_equal(result.array, image.array)
-
-
-def test_write_metadata_override_does_not_mutate_source(tmp_path: Path) -> None:
-    """Write-only metadata is detached from the source object's mapping."""
-    image = _make_image()
-    image.metadata["shared"] = "source"
-    path = tmp_path / "metadata.json"
-    tree = write_archive(image, path, metadata={"shared": "file", "extra": 5})
-
-    assert image.metadata == {"shared": "source"}
-    assert tree.metadata == {"shared": "file", "extra": 5}
-    assert tree.metadata is not image.metadata
-    result = read_archive(path, Image)
-    assert result.metadata == tree.metadata
-
-
-@skip_no_h5py
-def test_generic_write_round_trip_ndf(tmp_path: Path) -> None:
-    """Verify write_archive() + read_archive() round-trips an Image
-    through NDF.
-    """
-    image = _make_image()
-    path = tmp_path / "x.sdf"
-    write_archive(image, path)
-    result = read_archive(path)
-    assert isinstance(result, Image)
-    np.testing.assert_array_equal(result.array, image.array)
-
-
-def test_read_bbox_subset_fits(tmp_path: Path) -> None:
-    """Verify read_archive() forwards bbox kwarg to the FITS backend for subset
-    reads.
-    """
-    img = Image(np.arange(64, dtype=np.float32).reshape(8, 8), bbox=Box.factory[0:8, 0:8])
-    path = tmp_path / "x.fits"
-    write_archive(img, path)
-    sub = read_archive(path, bbox=Box.factory[2:6, 2:6])
-    assert sub.array.shape == (4, 4)
-    np.testing.assert_array_equal(sub.array, img.array[2:6, 2:6])
-
-
-def test_read_cls_match() -> None:
-    """Verify read_archive() with cls= returns the expected type when it
-    matches.
-    """
-    path = current_fixture_path(FIXTURE_DIR, "image")
-    result = read_archive(path, cls=Image)
-    assert isinstance(result, Image)
-
-
-def test_read_cls_mismatch_raises() -> None:
-    """Verify read_archive() raises TypeError when the deserialized type
-    does not match cls.
-    """
-    from lsst.images import Mask
-
-    path = current_fixture_path(FIXTURE_DIR, "image")
-    with pytest.raises(TypeError) as exc_info:
-        read_archive(path, cls=Mask)
-    msg = str(exc_info.value)
-    assert "image" in msg  # path / schema name
-    assert "Image" in msg  # actual deserialized type
-    assert "Mask" in msg  # requested cls

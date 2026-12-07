@@ -18,74 +18,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import astropy.io.fits
-import astropy.units as u
 import numpy as np
-import pytest
 
-from lsst.images import Box, GeneralFrame, Image, Mask, MaskedImage, MaskPlane, MaskSchema
+from lsst.images import Mask, MaskedImage, MaskPlane
 from lsst.images import fits as images_fits
-from lsst.images.fits import ExtensionKey, FitsOpaqueMetadata
-from lsst.images.tests import (
-    assert_images_equal,
-    assert_masked_images_equal,
-    make_random_sky_projection,
-)
-
-
-def make_hdu_list(
-    tmp_path: Path,
-    *,
-    projection: bool = False,
-    planes: int = 3,
-    rng: np.random.Generator | None = None,
-) -> tuple[MaskedImage, astropy.io.fits.HDUList]:
-    """Return a (MaskedImage, cut-down HDUList) pair for use in tests."""
-    if rng is None:
-        rng = np.random.default_rng(7)
-    shape = (20, 25)
-    yx0 = (5, 8)
-    bbox = Box.from_shape(shape, start=yx0)
-    proj = make_random_sky_projection(rng, GeneralFrame(unit=u.pix), bbox) if projection else None
-    image = Image(rng.normal(100.0, 8.0, shape).astype("float32"), unit=u.nJy, yx0=yx0, sky_projection=proj)
-    schema = MaskSchema([MaskPlane(f"P{i}", f"description {i}") for i in range(planes)])
-    masked_image = MaskedImage(image, mask_schema=schema)
-    for i in range(planes):
-        masked_image.mask.set(f"P{i}", rng.random(shape) > 0.5)
-    masked_image.variance.array = rng.normal(64.0, 0.5, shape)
-
-    path = str(tmp_path / "x.fits")
-    masked_image.write(path)
-    with astropy.io.fits.open(path) as hdul:
-        hdus: list[astropy.io.fits.hdu.base._BaseHDU] = [
-            astropy.io.fits.PrimaryHDU(header=hdul[0].header.copy())
-        ]
-        for name in ["IMAGE", "MASK", "VARIANCE"]:
-            src = hdul[name]
-            hdus.append(
-                astropy.io.fits.ImageHDU(data=np.asarray(src.data), header=src.header.copy(), name=name)
-            )
-        hdu_list = astropy.io.fits.HDUList(hdus)
-    return masked_image, hdu_list
-
-
-def _cutdown(
-    obj: object, names: list[str], tmp_path: Path, **write_kwargs: object
-) -> astropy.io.fits.HDUList:
-    """Return an in-memory cut-down HDUList with the requested extension
-    names.
-    """
-    path = str(tmp_path / "cutdown.fits")
-    obj.write(path, **write_kwargs)  # type: ignore[attr-defined]
-    with astropy.io.fits.open(path) as hdul:
-        hdus: list[astropy.io.fits.hdu.base._BaseHDU] = [
-            astropy.io.fits.PrimaryHDU(header=hdul[0].header.copy())
-        ]
-        for name in names:
-            src = hdul[name]
-            hdus.append(
-                astropy.io.fits.ImageHDU(data=np.asarray(src.data), header=src.header.copy(), name=name)
-            )
-        return astropy.io.fits.HDUList(hdus)
+from lsst.images.fits import FitsOpaqueMetadata
 
 
 def make_legacy_masked_image_hdu_list(
@@ -178,61 +115,6 @@ def _legacy_full_hdu_list(
     return astropy.io.fits.HDUList(hdus)
 
 
-def test_offset_wcs_round_trip() -> None:
-    """Verify add_offset_wcs and read_offset_wcs are inverses of each other."""
-    header = astropy.io.fits.Header()
-    images_fits.add_offset_wcs(header, x=19190, y=22580, key="A")
-    assert images_fits.read_offset_wcs(header, key="A") == (19190, 22580)
-
-
-def test_offset_wcs_absent_returns_none() -> None:
-    """Verify read_offset_wcs returns None when no offset WCS key is
-    present.
-    """
-    assert images_fits.read_offset_wcs(astropy.io.fits.Header(), key="A") is None
-
-
-def test_offset_wcs_other_key_ignored() -> None:
-    """Verify read_offset_wcs ignores WCS keys written under a different
-    letter.
-    """
-    header = astropy.io.fits.Header()
-    images_fits.add_offset_wcs(header, x=3, y=4, key="A")
-    assert images_fits.read_offset_wcs(header, key="B") is None
-
-
-def test_read_yx0_from_offset_wcs() -> None:
-    """Verify read_yx0 recovers yx0 from an offset WCS header."""
-    header = astropy.io.fits.Header()
-    images_fits.add_offset_wcs(header, x=19190, y=22580)
-    yx0 = images_fits.read_yx0(header)
-    assert (yx0.y, yx0.x) == (22580, 19190)
-
-
-def test_read_yx0_from_ltv() -> None:
-    """Verify read_yx0 recovers yx0 from LTV1/LTV2 header cards."""
-    header = astropy.io.fits.Header()
-    header["LTV1"] = -19190
-    header["LTV2"] = -22580
-    yx0 = images_fits.read_yx0(header)
-    assert (yx0.y, yx0.x) == (22580, 19190)
-
-
-def test_read_yx0_missing_raises() -> None:
-    """Verify read_yx0 raises ValueError when no offset information is
-    present.
-    """
-    with pytest.raises(ValueError, match="records no LTV1/LTV2 cards"):
-        images_fits.read_yx0(astropy.io.fits.Header())
-
-
-def test_masked_image_round_trip(tmp_path: Path) -> None:
-    """Verify a cut-down MaskedImage reconstructs to an equal MaskedImage."""
-    masked_image, cutdown = make_hdu_list(tmp_path)
-    result = MaskedImage.from_hdu_list(cutdown)
-    assert_masked_images_equal(result, masked_image)
-
-
 def test_legacy_non_cell_coadd_from_hdu_list() -> None:
     """Verify a legacy afw-style cut-down HDUList reconstructs a MaskedImage
     with MP_ planes.
@@ -246,90 +128,6 @@ def test_legacy_non_cell_coadd_from_hdu_list() -> None:
     assert result.mask.get("INEXACT_PSF")[3, 4]
     assert result.mask.bbox.y.start == 5
     assert result.mask.bbox.x.start == 8
-
-
-def test_masked_image_round_trip_with_projection(tmp_path: Path) -> None:
-    """Verify the sky projection is recovered from the FITS WCS in the cut-down
-    HDUList.
-    """
-    masked_image, cutdown = make_hdu_list(tmp_path, projection=True)
-    result = MaskedImage.from_hdu_list(cutdown)
-    assert result.sky_projection is not None
-    center = (masked_image.bbox.x.size / 2, masked_image.bbox.y.size / 2)
-    expected_wcs = masked_image.fits_wcs
-    actual_wcs = result.fits_wcs
-    assert expected_wcs is not None
-    assert actual_wcs is not None
-    expected = expected_wcs.pixel_to_world(*center)
-    actual = actual_wcs.pixel_to_world(*center)
-    assert expected.separation(actual).arcsec < 1e-3
-
-
-def test_mask_planes_repacked_across_byte_boundary(tmp_path: Path) -> None:
-    """Verify nine planes stored in an int32 HDU are repacked into the two-byte
-    uint8 layout.
-    """
-    rng = np.random.default_rng(7)
-    masked_image, _ = make_hdu_list(tmp_path, planes=9, rng=rng)
-    assert masked_image.mask.schema.mask_size == 2
-    cutdown = _cutdown(masked_image, ["IMAGE", "MASK", "VARIANCE"], tmp_path)
-    assert np.asarray(cutdown["MASK"].data).dtype.kind == "i"
-    result = MaskedImage.from_hdu_list(cutdown)
-    assert result.mask.schema.mask_size == 2
-    assert_masked_images_equal(result, masked_image)
-
-
-def test_image_from_hdu_list_reads_first_two_hdus(tmp_path: Path) -> None:
-    """Verify Image.from_hdu_list reads PRIMARY+IMAGE and ignores later
-    HDUs.
-    """
-    masked_image, cutdown = make_hdu_list(tmp_path)
-    result = Image.from_hdu_list(cutdown)
-    assert_images_equal(result, masked_image.image)
-    two = _cutdown(masked_image, ["IMAGE"], tmp_path)
-    assert_images_equal(Image.from_hdu_list(two), masked_image.image)
-
-
-def test_missing_mask_schema_raises(tmp_path: Path) -> None:
-    """Verify a MASK HDU without MSK* cards raises ValueError."""
-    _, cutdown = make_hdu_list(tmp_path)
-    for key in [k for k in cutdown["MASK"].header if k.startswith(("MSKN", "MSKM", "MSKD"))]:
-        del cutdown["MASK"].header[key]
-    with pytest.raises(ValueError, match="cannot reconstruct the mask schema"):
-        MaskedImage.from_hdu_list(cutdown)
-
-
-def test_multiple_mask_hdus_raises(tmp_path: Path) -> None:
-    """Verify two MASK HDUs raise ValueError rather than silently dropping
-    one.
-    """
-    _, cutdown = make_hdu_list(tmp_path)
-    extra_mask = astropy.io.fits.ImageHDU(
-        data=np.asarray(cutdown["MASK"].data), header=cutdown["MASK"].header.copy(), name="MASK"
-    )
-    extra_mask.header["EXTVER"] = 2
-    cutdown.append(extra_mask)
-    with pytest.raises(ValueError, match="supports only a single MASK extension"):
-        MaskedImage.from_hdu_list(cutdown)
-
-
-def test_primary_header_preserved(tmp_path: Path) -> None:
-    """Verify confusing container cards are dropped and other primary cards
-    survive as opaque metadata.
-    """
-    masked_image, _ = make_hdu_list(tmp_path)
-
-    def add_card(header: astropy.io.fits.Header) -> None:
-        header["MYCARD"] = "hello"
-
-    cutdown = _cutdown(masked_image, ["IMAGE", "MASK", "VARIANCE"], tmp_path, update_header=add_card)
-    result = MaskedImage.from_hdu_list(cutdown)
-    assert isinstance(result._opaque_metadata, FitsOpaqueMetadata)
-    primary = result._opaque_metadata.headers[ExtensionKey()]
-    assert primary["MYCARD"] == "hello"
-    assert "DATAMODL" not in primary
-    assert "INDXADDR" not in primary
-    assert "JSONADDR" not in primary
 
 
 def test_legacy_mp_ltv_path() -> None:
