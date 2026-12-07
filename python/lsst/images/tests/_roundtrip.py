@@ -20,18 +20,12 @@ from contextlib import ExitStack
 from typing import TYPE_CHECKING, Any, Self, TypeVar
 
 import astropy.io.fits
-import pytest
 from pydantic_core import from_json
 
 if TYPE_CHECKING:
     import h5py
 
-try:
-    from lsst.daf.butler import Butler, Config, DataCoordinate, DatasetProvenance, DatasetRef, DatasetType
-
-    HAVE_BUTLER = True
-except ImportError:
-    HAVE_BUTLER = False
+from lsst.daf.butler import Butler, Config, DataCoordinate, DatasetProvenance, DatasetRef, DatasetType
 
 from .._generalized_image import GeneralizedImage
 from ..serialization import MetadataValue, open_archive, read_archive, write_archive
@@ -63,11 +57,6 @@ class TemporaryButler:
         entry, a dataset type will be registered with empty dimensions, and a
         `~lsst.daf.butler.DatasetRef` will be created and added as an
         attribute of this class.
-
-    Notes
-    -----
-    `pytest.skip` is called when the context manager is entered if
-    `lsst.daf.butler` could not be imported, skipping the current test.
     """
 
     def __init__(
@@ -85,8 +74,6 @@ class TemporaryButler:
         self._exit_stack = ExitStack()
 
     def __enter__(self) -> TemporaryButler:
-        if not HAVE_BUTLER:
-            pytest.skip("lsst.daf.butler could not be imported.")
         self._exit_stack.__enter__()
         root = self._exit_stack.enter_context(
             tempfile.TemporaryDirectory(ignore_cleanup_errors=True, delete=True)
@@ -199,7 +186,7 @@ class RoundtripBase[T](ABC):
         self._exit_stack.__enter__()
         if isinstance(self._original, GeneralizedImage):
             self._original.metadata.update(self._test_metadata)
-        if HAVE_BUTLER and self._storage_class is not None:
+        if self._storage_class is not None:
             self._run_with_butler()
         else:
             self._run_without_butler()
@@ -245,14 +232,13 @@ class RoundtripBase[T](ABC):
         Parameters
         ----------
         component
-            Component to read instead of the main object.  This requires the
-            roundtrip to use a butler; `pytest.skip` is called otherwise.
-            Place calls to this method in a dedicated test function that
-            contains only component-read assertions, so the skip does not
-            suppress unrelated always-run assertions in other test functions.
+            Component to read instead of the main object.  Requires the
+            roundtrip to use a butler; place calls that pass this in a
+            dedicated test function, so a misuse cannot mask unrelated
+            always-run assertions in other test functions.
         storageClass
             Override storage class name to affect the type returned by
-            the get. Only used if a butler is active.
+            the get.  Requires the roundtrip to use a butler.
         **kwargs
             Keyword arguments either passed directly to
             `~lsst.images.serialization.read_archive` or used as
@@ -264,10 +250,8 @@ class RoundtripBase[T](ABC):
             Result of the partial read.
         """
         if self.butler is None:
-            if component is not None:
-                pytest.skip("Cannot test component reads without a butler.")
-            if storageClass is not None:
-                pytest.skip("Cannot test storage class override without a butler")
+            assert component is None, "Component reads require a butler."
+            assert storageClass is None, "Storage-class overrides require a butler."
             result = read_archive(self.filename, type(self._original), **kwargs)
         else:
             assert self.ref is not None, "butler and ref should be None or not together"

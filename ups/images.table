@@ -1,9 +1,10 @@
 setupRequired(resources)
 setupRequired(astro_metadata_translator)
+setupRequired(daf_butler)
+setupRequired(sphgeom)
 
 setupOptional(testdata_images)
 setupOptional(afw)
-setupOptional(daf_butler)
 setupOptional(obs_base)
 setupOptional(meas_algorithms)
 setupOptional(meas_extensions_piff)

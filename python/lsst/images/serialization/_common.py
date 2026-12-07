@@ -40,16 +40,12 @@ import astropy.units
 import pydantic
 from packaging.version import Version
 
+from lsst.daf.butler import DatasetProvenance, SerializedDatasetRef
+
 from .._geom import Box
 from ..utils import is_none
 from ._external_metadata import ExternalMetadata
 from ._migrations import _MIGRATABLE_NAMES, _MIGRATIONS
-
-try:
-    from lsst.daf.butler import DatasetProvenance, SerializedDatasetRef
-except ImportError:
-    type DatasetProvenance = Any  # type: ignore[no-redef]
-    type SerializedDatasetRef = Any  # type: ignore[no-redef]
 
 if TYPE_CHECKING:
     import astropy.io.fits
