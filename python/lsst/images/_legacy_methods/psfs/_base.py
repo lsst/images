@@ -34,14 +34,14 @@ def psf_from_legacy(legacy_psf: Any, bounds: Bounds) -> PointSpreadFunction:
 
     Returns
     -------
-    `~lsst.images.psfs.PointSpreadFunction`
+    `~tadpl.psfs.PointSpreadFunction`
         The converted PSF object.
 
     Notes
     -----
     This base class method is a factory dispatch function that
     automatically selects the right
-    `~lsst.images.psfs.PointSpreadFunction` subclass to use.  When that is
+    `~tadpl.psfs.PointSpreadFunction` subclass to use.  When that is
     already known, a subclass `from_legacy` method can be called instead.
     """
     from lsst.afw.detection import GaussianPsf, Psf

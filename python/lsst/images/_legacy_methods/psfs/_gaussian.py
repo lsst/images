@@ -33,7 +33,7 @@ def gaussian_psf_from_legacy(  # numpydoc ignore=PR01
 
     Returns
     -------
-    `GaussianPointSpreadFunction`
+    `~tadpl.psfs.GaussianPointSpreadFunction`
         The converted PSF.
 
     Raises

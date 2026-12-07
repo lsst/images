@@ -94,8 +94,8 @@ class DifferenceImage(VisitImage):
     Parameters
     ----------
     image
-        The main image plane.  If this has a `SkyProjection`, it will be used
-        for all planes unless a ``sky_projection`` is passed separately.
+        The main image plane.  If this has a `~tadpl.SkyProjection`, it will be
+        used for all planes unless a ``sky_projection`` is passed separately.
     mask
         A bitmask image that annotates the main image plane.  Must have the
         same bounding box as ``image`` if provided.  Any attached
@@ -136,7 +136,7 @@ class DifferenceImage(VisitImage):
     detector
         Geometry and electronic information for the detector attached to this
         image.
-    aperture_corrections : `dict` [`str`, `~fields.BaseField`]
+    aperture_corrections : `dict` [`str`, `~tadpl.fields.BaseField`]
         Mapping from photometry algorithm name to the aperture correction for
         that algorithm.
     backgrounds
@@ -236,7 +236,7 @@ class DifferenceImage(VisitImage):
     @property
     def kernel(self) -> ConvolutionKernel:
         """The convolution kernel used to match the (warped) template
-        to the science image (`.convolution_kernels.ConvolutionKernel`).
+        to the science image (`~tadpl.convolution_kernels.ConvolutionKernel`).
         """
         if self._kernel is None:
             raise AttributeError("This difference image does not have a kernel attached.")
@@ -468,8 +468,8 @@ class DifferenceImage(VisitImage):
             exactly preserve quantization-compressed pixel values.  This causes
             the image and variance plane arrays to be marked as read-only and
             stores the original binary table data for those planes in memory.
-            If the `MaskedImage` is copied, the precompressed pixel values are
-            not transferred to the copy.
+            If the `~tadpl.MaskedImage` is copied, the precompressed pixel
+            values are not transferred to the copy.
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),

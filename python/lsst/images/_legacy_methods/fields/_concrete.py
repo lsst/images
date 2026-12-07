@@ -47,8 +47,8 @@ def field_from_legacy(
     bounds: Bounds | None = None,
     unit: astropy.units.UnitBase | None = None,
 ) -> Field:
-    """Convert a legacy `lsst.afw.math.BoundedField` subclass to a `BaseField`
-    object.
+    """Convert a legacy `lsst.afw.math.BoundedField` subclass to a
+    `~tadpl.fields.BaseField` object.
 
     Parameters
     ----------
@@ -80,7 +80,8 @@ def field_from_legacy_background(
     unit: astropy.units.UnitBase | None = None,
 ) -> Field:
     """Convert a legacy `lsst.afw.math.Background` or
-    `lsst.afw.math.BackgroundList` instance to a `BaseField` object.
+    `lsst.afw.math.BackgroundList` instance to a `~tadpl.fields.BaseField`
+    object.
 
     Parameters
     ----------
@@ -110,7 +111,8 @@ def field_from_legacy_photo_calib(
     bounds: Bounds,
     instrumental_unit: astropy.units.UnitBase = astropy.units.electron,
 ) -> Field | None:
-    """Convert a legacy `lsst.afw.image.PhotoCalib` into a `BaseField` object.
+    """Convert a legacy `lsst.afw.image.PhotoCalib` into a
+    `~tadpl.fields.BaseField` object.
 
     Parameters
     ----------
@@ -125,7 +127,7 @@ def field_from_legacy_photo_calib(
 
     Returns
     -------
-    `BaseField` | `None`
+    `~tadpl.fields.BaseField` | `None`
         A field that transforms instrumental units to ``nJy``, or `None` if
         the given calibration object was an identity mapping for a legacy
         image that already had ``nJy`` pixels.

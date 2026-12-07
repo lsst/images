@@ -152,7 +152,7 @@ class AmplifierRawGeometry(pydantic.BaseModel):
     @property
     def horizontal_overscan_bbox(self) -> Box:
         """Bounding box of the serial (horizon) overscan region in the raw
-        image (`.Box`).
+        image (`~tadpl.Box`).
         """
         return self.serial_overscan_bbox
 
@@ -163,7 +163,7 @@ class AmplifierRawGeometry(pydantic.BaseModel):
     @property
     def vertical_overscan_bbox(self) -> Box:
         """Bounding box of the parallel (vertical) overscan region in the raw
-        image (`.Box`).
+        image (`~tadpl.Box`).
         """
         return self.parallel_overscan_bbox
 
@@ -174,7 +174,7 @@ class AmplifierRawGeometry(pydantic.BaseModel):
     @property
     def horizontal_prescan_bbox(self) -> Box | None:
         """Bounding box of the serial (horizon) prescan region in the raw
-        image (`.Box`).
+        image (`~tadpl.Box`).
         """
         return self.prescan_bbox
 
@@ -185,7 +185,7 @@ class AmplifierRawGeometry(pydantic.BaseModel):
     @property
     def serial_prescan_bbox(self) -> Box | None:
         """Bounding box of the serial (horizon) prescan region in the raw
-        image (`.Box`).
+        image (`~tadpl.Box`).
         """
         return self.prescan_bbox
 
@@ -204,9 +204,9 @@ class AmplifierRawGeometry(pydantic.BaseModel):
 
         Notes
         -----
-        `AmplifierRawGeometry.prescan_bbox` is `None` when the legacy
-        amplifier reports an empty prescan region, since `.Box` requires a
-        positive size.
+        `AmplifierRawGeometry.prescan_bbox` is `None` when the legacy amplifier
+        reports an empty prescan region, since `~tadpl.Box` requires a positive
+        size.
         """
         legacy_prescan_bbox = legacy_amplifier.getRawPrescanBBox()
         x_offset, y_offset = legacy_amplifier.getRawXYOffset()

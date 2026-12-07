@@ -143,11 +143,11 @@ def assert_visit_images_equal(
 ) -> None:
     """Assert that two `.VisitImage` instances carry the same persistent state.
 
-    Extends `assert_masked_images_equal` with the VisitImage-specific
-    attributes (PSF, filter, observation info, detector, aperture
-    corrections, photometric scaling, backgrounds, polygon bounds,
-    summary stats) so a round-trip check on a `.VisitImage` does not
-    silently miss differences in any of them.
+    Extends `~tadpl.tests.assert_masked_images_equal` with the
+    VisitImage-specific attributes (PSF, filter, observation info, detector,
+    aperture corrections, photometric scaling, backgrounds, polygon bounds,
+    summary stats) so a round-trip check on a `.VisitImage` does not silently
+    miss differences in any of them.
 
     Parameters
     ----------
@@ -222,7 +222,8 @@ def compare_image_to_legacy(
     label: str = "image",
     atol: float = 0.0,
 ) -> None:
-    """Compare an `.Image` object to a legacy `lsst.afw.image.Image` object.
+    """Compare an `~tadpl.Image` object to a legacy `lsst.afw.image.Image`
+    object.
 
     Parameters
     ----------
@@ -252,7 +253,7 @@ def compare_mask_to_legacy(
     *,
     label: str = "mask",
 ) -> None:
-    """Compare a `.Mask` object to a legacy `lsst.afw.image.Mask` object.
+    """Compare a `~tadpl.Mask` object to a legacy `lsst.afw.image.Mask` object.
 
     Parameters
     ----------
@@ -308,8 +309,8 @@ def compare_masked_image_to_legacy(
     image_atol: float = 0.0,
     variance_atol: float = 0.0,
 ) -> None:
-    """Compare a `.MaskedImage` object to a legacy `lsst.afw.image.MaskedImage`
-    object.
+    """Compare a `~tadpl.MaskedImage` object to a legacy
+    `lsst.afw.image.MaskedImage` object.
 
     Parameters
     ----------
@@ -563,7 +564,7 @@ def cell_center_points(bounds: CellGridBounds) -> YX[np.ndarray]:
 
     Returns
     -------
-    `.YX` [ `numpy.ndarray` ]
+    `~tadpl.YX` [ `numpy.ndarray` ]
         Centers of the non-missing cells within ``bounds``.
     """
     xs: list[float] = []
@@ -1270,7 +1271,7 @@ def compare_sky_projection_to_legacy_wcs[F: Frame](
 
 
 def legacy_points_to_xy_array(legacy_points: list[Any]) -> XY[np.ndarray]:
-    """Convert a list of ``lsst.geom.Point2D`` objects to an `.XY` array.
+    """Convert a list of ``lsst.geom.Point2D`` objects to an `~tadpl.XY` array.
 
     Parameters
     ----------

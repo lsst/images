@@ -1,12 +1,14 @@
-.. py:currentmodule:: lsst.images
+.. py:currentmodule:: tadpl
 
 .. _guide-for-afw-users:
 
 For `lsst.afw` Users
 ====================
 
-The `lsst.images` package is heavily inspired by (and is intended to partially supersede) the `lsst.afw` and `lsst.geom` packages.
-Most of the types in `lsst.images` have a direct counterpart in `lsst.afw`, with bidirectional conversions between them (generally called ``to_legacy`` or ``from_legacy``, sometimes with additional suffixes).
+The `lsst.images` and `tadpl` packages are heavily inspired by (and are intended to partially supersede) the `lsst.afw` and `lsst.geom` packages.
+The general-purpose types, such as images, masks, boxes and sky projections, are defined in `tadpl`, and the Rubin data products built from them are defined in `lsst.images`.
+Most of these types have a direct counterpart in `lsst.afw`, with bidirectional conversions between them (generally called ``to_legacy`` or ``from_legacy``, sometimes with additional suffixes).
+All of the conversions are part of `lsst.images`: importing it adds them as methods to the classes that `tadpl` defines, as described in :ref:`afw-conversions`.
 Despite these conceptual similarities, the interfaces are often quite different in detail, generally because this is an opportunity to make interface improvements that are now difficult to make in `lsst.afw` or `lsst.geom`.
 
 Geometry
@@ -21,7 +23,7 @@ Geometry
    :widths: 18 12 70
 
    +----------------------+-----------------+-----------------------------+
-   | ``lsst.geom`` type   | `lsst.images`   | Conversions                 |
+   | ``lsst.geom`` type   | `tadpl`         | Conversions                 |
    |                      | equivalent      |                             |
    +======================+=================+=============================+
    | `~lsst.geom.Point2I` | `XY`\ [`int`]   | `~XY.to_legacy_int_point`   |
@@ -41,18 +43,18 @@ Geometry
    |                      | `YX`\ [`float`] | `~YX.to_legacy_float_extent`|
    +----------------------+-----------------+-----------------------------+
 
-There are no true point or extent types in `lsst.images`.
+There are no true point or extent types in `tadpl`.
 The philosophy is instead that we will usually want to operate on pairs of *arrays* of points, and hence the focus is on vectorized, ``ufunc``-like interfaces that take ``x`` and ``y`` arguments.
 
-Because of the ubiquity of both ``(x, y)`` ordering and ``(y, x)`` ordering in Astropy, NumPy, and other libraries we interoperate with, `lsst.images` does *not* impose a uniform consistent order for such pairs across all interfaces.
+Because of the ubiquity of both ``(x, y)`` ordering and ``(y, x)`` ordering in Astropy, NumPy, and other libraries we interoperate with, `tadpl` does *not* impose a uniform consistent order for such pairs across all interfaces.
 Instead, pairs of ``x`` and ``y`` arguments are almost always keyword-only, and functions that return coordinate pairs (or pairs of coordinate arrays) use the `XY` or `YX` named tuples, which should generally be unpacked via their ``x`` and ``y`` attributes but are still formally `tuple` objects, for cases (e.g. shapes of arrays) where a `tuple` is needed.
 
 .. note::
 
    `XY` and `YX` are tuples, so their ``+`` and ``*`` operators correspond to the `collections.abc.Sequence` definitions (concatenation and duplication).
-   They are *not* point-like types with point-like operators, even though they are the closest thing `lsst.images` has to a point type.
+   They are *not* point-like types with point-like operators, even though they are the closest thing `tadpl` has to a point type.
 
-Conversions from ``lsst.geom`` points and extents are not provided, because most `lsst.images` signatures accept ``x`` and ``y`` kwargs rather than `XY` or `YX`.
+Conversions from ``lsst.geom`` points and extents are not provided, because most `tadpl` signatures accept ``x`` and ``y`` kwargs rather than `XY` or `YX`.
 
 
 Intervals, Boxes, and Polygons
@@ -65,7 +67,7 @@ Intervals, Boxes, and Polygons
    :widths: 16 18 30
 
    * - ``lsst.geom`` / ``lsst.afw.geom`` type
-     - `lsst.images` equivalent
+     - `tadpl` equivalent
      - Conversions
    * - `~lsst.geom.IntervalI`
      - `Interval`
@@ -103,7 +105,7 @@ Notes and Caveats
 - `Region` is the more general base class of `Polygon` representing arbitrary sets of polygons (with holes) in a Euclidean (e.g. pixel) coordinate system.
 
 - `Box` and `Region` (and by extension, `Polygon`) all satisfy the `Bounds` `~typing.Protocol`, allowing them to be attached to various objects (e.g. `~psfs.PointSpreadFunction`, `Transform`) to specify the region where those objects are valid.
-  The `Bounds` system is not yet fully implemented in `lsst.images`, but the goal is to provide consistent control options (e.g. raise, warn, extrapolate) for handling out-of-bounds positions across the library.
+  The `Bounds` system is not yet fully implemented in `tadpl`, but the goal is to provide consistent control options (e.g. raise, warn, extrapolate) for handling out-of-bounds positions across the library.
 
 Coordinate Systems and Transforms
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -115,7 +117,7 @@ Coordinate Systems and Transforms
    :widths: 16 18 30
 
    * - ``lsst.geom`` / ``lsst.afw.geom`` type
-     - `lsst.images` equivalent
+     - `tadpl` equivalent
      - Conversions
    * - `~lsst.afw.geom.SkyWcs`
      - `SkyProjection`
@@ -130,12 +132,12 @@ Notes and Caveats
 - Both `~lsst.afw.geom.SkyWcs` and `SkyProjection` can carry a FITS approximation if they are not directly FITS-compatible.
 
 - `SkyProjection` and `Transform` differ from their `lsst.afw.geom` counterparts in that they can identify the frames they transform between (e.g. the pixels of a particular ``{visit, detector}`` and the ICRS sky), via an object that satisfies the `Frame` `~typing.Protocol`.
-  This additional information needs to be provided when creating an `lsst.images` type from an `lsst.afw.geom` one (e.g. via `SkyProjection.from_legacy`).
+  This additional information needs to be provided when creating a `tadpl` type from an `lsst.afw.geom` one (e.g. via `SkyProjection.from_legacy`).
 
 Images
 ------
 
-`lsst.afw.image.Image`, `~lsst.afw.image.Mask`, and `~lsst.afw.image.MaskedImage` all have direct counterparts in `lsst.images`, described in :ref:`for-afw-users-general-images`.
+`lsst.afw.image.Image`, `~lsst.afw.image.Mask`, and `~lsst.afw.image.MaskedImage` all have direct counterparts in `tadpl`, described in :ref:`for-afw-users-general-images`.
 
 There is no single `lsst.images` type that maps to `lsst.afw.image.Exposure`; see :ref:`for-afw-users-single-visit-images` or :ref:`for-afw-users-coadd-images`.
 
@@ -151,7 +153,7 @@ General Images
    :widths: 16 18 30
 
    * - ``lsst.afw.image`` type
-     - `lsst.images` equivalent
+     - `tadpl` equivalent
      - Conversions
    * - `~lsst.afw.image.Image`
      - `Image`
@@ -166,7 +168,7 @@ General Images
 Notes and Caveats
 """""""""""""""""
 
-- All image-like objects in `lsst.images` inherit from `GeneralizedImage`, which allows any number of image planes that correspond to a single (optional) `SkyProjection` and bounding `Box`.
+- All image-like objects in `tadpl` inherit from `GeneralizedImage`, which allows any number of image planes that correspond to a single (optional) `SkyProjection` and bounding `Box`.
 
 - Pixel indexing conventions in the two libraries are the same: the center of the lower-left pixel of most images is ``(0, 0)`` (and always a pair of integers).
 
@@ -182,10 +184,10 @@ Notes and Caveats
 - `Mask.from_legacy` and `Mask.to_legacy` take a ``plane_map`` from legacy plane name to `MaskPlane`.
   The ``get_legacy_*_mask_planes`` functions return the maps for standard data products, and conversions from legacy guess one when none is given:
 
-  - `get_legacy_visit_image_mask_planes`
-  - `get_legacy_difference_image_mask_planes`
-  - `get_legacy_template_mask_planes`
-  - `get_legacy_optional_mask_planes`
+  - `~lsst.images.get_legacy_visit_image_mask_planes`
+  - `~lsst.images.get_legacy_difference_image_mask_planes`
+  - `~lsst.images.get_legacy_template_mask_planes`
+  - `~lsst.images.get_legacy_optional_mask_planes`
 
 Attributes and Operations
 """""""""""""""""""""""""
@@ -197,7 +199,7 @@ Attributes and Operations
    :widths: 20 20 60
 
    * - ``lsst.afw.image`` method/attribute
-     - `lsst.images` equivalent
+     - `tadpl` equivalent
      - Notes and caveats
    * - ``.image`` / ``.getImage()``
      - `.image <MaskedImage.image>`
@@ -236,7 +238,7 @@ Attributes and Operations
    * - ``PARENT``
      - Default / `.absolute <GeneralizedImage.absolute>`
      - The offset-aware PARENT coordinate system is used by default everywhere in
-       `lsst.images`. Access it explicitly via the `GeneralizedImage.absolute`
+       `tadpl`. Access it explicitly via the `GeneralizedImage.absolute`
        slicing proxy. As in `lsst.afw.image`, underlying `numpy.ndarray` view attributes do not know about
        this offset, and instead operate in what is called the `lsst.afw.image.LOCAL`
        coordinate system in `lsst.afw`.
@@ -269,7 +271,9 @@ Attributes and Operations
 Single-Visit Images
 ^^^^^^^^^^^^^^^^^^^
 
-When used to represent a calibrated single-visit, single-detector image, `lsst.afw.image.Exposure` corresponds to `VisitImage` or `DifferenceImage`, which are subclasses of `MaskedImage`.
+.. py:currentmodule:: lsst.images
+
+When used to represent a calibrated single-visit, single-detector image, `lsst.afw.image.Exposure` corresponds to `VisitImage` or `DifferenceImage`, which are subclasses of `~tadpl.MaskedImage`.
 
 .. rst-class:: table-sm
 
@@ -301,11 +305,11 @@ Attributes and Operations
      - Notes and caveats
    * - ``.psf`` / ``.getPsf()``
      - `.psf <VisitImage.psf>`
-     - Returns a `psfs.PointSpreadFunction` instead of ``lsst.afw.detection.Psf``.
+     - Returns a `psfs.PointSpreadFunction <tadpl.psfs.PointSpreadFunction>` instead of ``lsst.afw.detection.Psf``.
        A position must always be supplied when evaluating the PSF.
    * - ``.photoCalib`` / ``.getPhotoCalib()``
      - `.photometric_scaling <VisitImage.photometric_scaling>`
-     - Returns a `fields.BaseField` (a spatially variable scalar field) instead of
+     - Returns a `fields.BaseField <tadpl.fields.BaseField>` (a spatially variable scalar field) instead of
        ``lsst.afw.image.PhotoCalib``.
    * - ``.visitInfo`` / ``.getVisitInfo()``
      - `.obs_info <VisitImage.obs_info>`
@@ -321,15 +325,15 @@ Attributes and Operations
        `cameras.Detector` is mutable (no builder pattern needed).
    * - ``.apCorrMap`` / ``.getApCorrMap()``
      - `.aperture_corrections <VisitImage.aperture_corrections>`
-     - Returns a ``dict`` of `fields.BaseField` objects instead of
+     - Returns a ``dict`` of `fields.BaseField <tadpl.fields.BaseField>` objects instead of
        ``lsst.afw.image.ApCorrMap``.
    * - ``.validPolygon`` / ``.getValidPolygon()``
      - `.bounds <VisitImage.bounds>`
-     - Returns any `Bounds` implementation (typically `Polygon`) instead of
+     - Returns any `~tadpl.Bounds` implementation (typically `~tadpl.Polygon`) instead of
        ``lsst.afw.geom.Polygon``.
    * - Backgrounds (saved separately from ``ExposureF``)
      - `.backgrounds <VisitImage.backgrounds>`
-     - `VisitImage` can hold one or more background models as `fields.BaseField` objects
+     - `VisitImage` can hold one or more background models as `fields.BaseField <tadpl.fields.BaseField>` objects
        directly on the image object.
 
 .. _for-afw-users-coadd-images:
@@ -368,7 +372,7 @@ Coadded images can be represented outside of `lsst.images` by any of the followi
 
 - `lsst.cell_coadds.StitchedCoadd`: an intermediate object that keeps all of the extra information in a cell-based coadd while having traditional full-patch arrays for the image planes and mask, but does not have any I/O support.
 
-The `cells.CellCoadd` most closely resembles `~lsst.cell_coadds.StitchedCoadd`; it inherits from `MaskedImage` and hence has full-array image and mask planes, but its PSF model, bounds, and provenance data structures are explicitly cell-based.
+The `cells.CellCoadd` most closely resembles `~lsst.cell_coadds.StitchedCoadd`; it inherits from `~tadpl.MaskedImage` and hence has full-array image and mask planes, but its PSF model, bounds, and provenance data structures are explicitly cell-based.
 It can fully represent a `~lsst.cell_coadds.MultipleCellCoadd` or `~lsst.cell_coadds.StitchedCoadd` when the skymap has no cell overlap regions, and will also typically hold the additional mask information (e.g. the ``DETECTED`` plane) and background offset held by downstream `lsst.afw.image.Exposure` datasets.
 
 Because image subtraction templates are now Rubin's only traditional coadd data product, but the spatial variation of those coadd PSFs is not used by the image subtraction pipeline (the difference kernel is fit directly to the pixels of both images), we also convert these to the `~cells.CellCoadd` data structure by approximating their PSFs as cell-based, i.e. evaluating the `~lsst.meas.algorithms.CoaddPsf` model at the centers of cells.
@@ -397,7 +401,7 @@ Attributes and Operations
      - Returns a `~cells.CoaddProvenance` instead of ``lsst.afw.image.CoaddInputs``.
    * - ``validPolygon`` / per-cell validity (``MultipleCellCoadd``)
      - `.bounds <cells.CellCoadd.bounds>`
-     - Returns a `~cells.CellGridBounds` that records which cells have data, rather than a single polygon.
+     - Returns a `~tadpl.cells.CellGridBounds` that records which cells have data, rather than a single polygon.
 
 Cell coadds can also store one or more background models (`~cells.CellCoadd.backgrounds`), which have to be saved separately from `lsst.afw.image.Exposure`.
 
@@ -407,6 +411,8 @@ Image Characterization Objects
 BoundedFields and Backgrounds
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+.. py:currentmodule:: tadpl
+
 .. rst-class:: table-sm
 
 .. list-table::
@@ -414,32 +420,32 @@ BoundedFields and Backgrounds
    :widths: 16 18 30
 
    * - ``lsst.afw`` type
-     - `lsst.images` type
+     - `tadpl` / `lsst.images` type
      - Conversions
    * - `~lsst.afw.math.BoundedField`
      - `fields.BaseField`
-     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy`
+     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy <lsst.images.fields.field_from_legacy>`
    * - `~lsst.afw.math.ChebyshevBoundedField`
      - `fields.ChebyshevField`
-     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy`
+     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy <lsst.images.fields.field_from_legacy>`
    * - `~lsst.afw.math.ProductBoundedField`
      - `fields.ProductField`
-     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy`
+     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy <lsst.images.fields.field_from_legacy>`
    * - `~lsst.afw.math.BackgroundMI` (interpolated)
      - `fields.SplineField`
-     - `fields.field_from_legacy_background`
+     - `fields.field_from_legacy_background <lsst.images.fields.field_from_legacy_background>`
    * - `~lsst.afw.math.BackgroundMI` (approximated)
      - `fields.ChebyshevField`
-     - `fields.field_from_legacy_background`
+     - `fields.field_from_legacy_background <lsst.images.fields.field_from_legacy_background>`
    * - `~lsst.afw.math.BackgroundList`
      - `fields.SumField`
-     - `fields.field_from_legacy_background`
+     - `fields.field_from_legacy_background <lsst.images.fields.field_from_legacy_background>`
    * - `~lsst.afw.image.PhotoCalib`
      - `fields.BaseField`
-     - `~fields.BaseField.to_legacy_photo_calib` / `fields.field_from_legacy_photo_calib`
+     - `~fields.BaseField.to_legacy_photo_calib` / `fields.field_from_legacy_photo_calib <lsst.images.fields.field_from_legacy_photo_calib>`
    * - `~lsst.cell_coadds.StitchedApertureCorrection` (``lsst.cell_coadds``)
-     - `cells.CellField`
-     - `~cells.CellField.to_legacy_aperture_correction` / `~cells.CellField.from_legacy_aperture_correction`
+     - `cells.CellField <lsst.images.cells.CellField>`
+     - `~lsst.images.cells.CellField.to_legacy_aperture_correction` / `~lsst.images.cells.CellField.from_legacy_aperture_correction`
    * - `~lsst.afw.math.Chebyshev1Function2D`
      - `fields.ChebyshevField`
      - `~fields.ChebyshevField.to_legacy_function2` / `~fields.ChebyshevField.from_legacy_function2`
@@ -449,16 +455,16 @@ Notes and Caveats
 
 - `lsst.afw.math.BoundedField` (used directly for aperture corrections and indirectly by `lsst.afw.image.PhotoCalib`) corresponds directly to the `fields.BaseField` base class.
 
-- The `lsst.afw.math.BackgroundMI` and `lsst.afw.math.BackgroundList` types are *also* mapped to the `fields.BaseField` hierarchy in `lsst.images`, since those are also just calculated images.
+- The `lsst.afw.math.BackgroundMI` and `lsst.afw.math.BackgroundList` types are *also* mapped to the `fields.BaseField` hierarchy in `tadpl`, since those are also just calculated images.
 
 - Field subclasses are closed to the ``fields.Field`` type-union (i.e. no external implementations are permitted; this greatly simplifies serialization).
 
 - All `fields.BaseField` objects can be associated with units (via `astropy.units`).
 
-- `cells.CellField` is a true `fields.BaseField`, but it is not directly serializable (instead, a ``dict`` with `~cells.CellField` values is serialized all at once) and is hence not a member of the ``fields.Field`` type-union.
+- `cells.CellField <lsst.images.cells.CellField>` is a true `fields.BaseField`, but it is not directly serializable (instead, a ``dict`` with `~lsst.images.cells.CellField` values is serialized all at once) and is hence not a member of the ``fields.Field`` type-union.
   `~lsst.cell_coadds.StitchedApertureCorrection` is likewise not a true `~lsst.afw.math.BoundedField`; it only acts like one well enough to apply aperture corrections.
 
-The `fields.field_from_legacy` and `fields.field_from_legacy_background` free functions can be used to convert from `lsst.afw` when the exact type is unknown.
+The `fields.field_from_legacy <lsst.images.fields.field_from_legacy>` and `fields.field_from_legacy_background <lsst.images.fields.field_from_legacy_background>` free functions can be used to convert from `lsst.afw` when the exact type is unknown.
 
 PSF Models
 ^^^^^^^^^^
@@ -470,7 +476,7 @@ PSF Models
    :widths: 16 18 30
 
    * - ``lsst.afw`` PSF type
-     - `lsst.images` PSF type
+     - `tadpl` / `lsst.images` PSF type
      - Conversions
    * - `~lsst.afw.detection.Psf`
      - `psfs.PointSpreadFunction`
@@ -479,14 +485,14 @@ PSF Models
      - `psfs.PiffWrapper`
      - `~psfs.PiffWrapper.to_legacy` / `~psfs.PiffWrapper.from_legacy`
    * - `~lsst.meas.extensions.psfex.PsfExPsf` (``lsst.meas.extensions.psfex``)
-     - `psfs.PSFExWrapper`
-     - `~psfs.LegacyPointSpreadFunction.to_legacy` / `~psfs.LegacyPointSpreadFunction.from_legacy` (inherited)
+     - `psfs.PSFExWrapper <lsst.images.psfs.PSFExWrapper>`
+     - `~lsst.images.psfs.LegacyPointSpreadFunction.to_legacy` / `~lsst.images.psfs.LegacyPointSpreadFunction.from_legacy` (inherited)
    * - `~lsst.afw.detection.GaussianPsf`
      - `psfs.GaussianPointSpreadFunction`
      - `~psfs.GaussianPointSpreadFunction.to_legacy` / `~psfs.GaussianPointSpreadFunction.from_legacy`
    * - `~lsst.cell_coadds.StitchedPsf` (``lsst.cell_coadds``)
-     - `cells.CellPointSpreadFunction`
-     - `~cells.CellPointSpreadFunction.to_legacy` / `~cells.CellPointSpreadFunction.from_legacy`
+     - `cells.CellPointSpreadFunction <lsst.images.cells.CellPointSpreadFunction>`
+     - `~lsst.images.cells.CellPointSpreadFunction.to_legacy` / `~lsst.images.cells.CellPointSpreadFunction.from_legacy`
 
 Notes and Caveats
 """""""""""""""""
@@ -495,10 +501,12 @@ Notes and Caveats
 
 - The `~psfs.PointSpreadFunction` interface currently lacks a way to represent wavelength-dependent PSF models, as we do not want to rush the in-code definition of the independent spectral-dimension variable.
 
-- `psfs.PSFExWrapper` just wraps the legacy `~lsst.meas.extensions.psfex.PsfExPsf`; it cannot be used when ``lsst.meas.extensions.psfex`` cannot be imported.
+- `psfs.PSFExWrapper <lsst.images.psfs.PSFExWrapper>` just wraps the legacy `~lsst.meas.extensions.psfex.PsfExPsf`; it cannot be used when ``lsst.meas.extensions.psfex`` cannot be imported.
 
 Camera Geometry
 ^^^^^^^^^^^^^^^
+
+.. py:currentmodule:: lsst.images
 
 .. rst-class:: table-sm
 

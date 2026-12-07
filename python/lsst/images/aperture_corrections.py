@@ -37,7 +37,7 @@ type ApertureCorrectionMap = dict[str, Field]
 
 def aperture_corrections_from_legacy(legacy_ap_corr_map: LegacyApCorrMap) -> ApertureCorrectionMap:
     """Convert a `lsst.afw.image.ApCorrMap` instance to a `dict` mapping
-    `str` algorithm name to `~.fields.BaseField`.
+    `str` algorithm name to `~tadpl.fields.BaseField`.
 
     Parameters
     ----------
@@ -49,7 +49,7 @@ def aperture_corrections_from_legacy(legacy_ap_corr_map: LegacyApCorrMap) -> Ape
 
 def aperture_corrections_to_legacy(aperture_corrections: ApertureCorrectionMap) -> LegacyApCorrMap:
     """Convert from a `dict` (mapping `str` algorithm name to
-    `~.fields.BaseField`) to a `lsst.afw.image.ApCorrMap` instance.
+    `~tadpl.fields.BaseField`) to a `lsst.afw.image.ApCorrMap` instance.
 
     Parameters
     ----------
@@ -73,8 +73,8 @@ class ApertureCorrectionMapSerializationModel(ArchiveTree):
 
     Notes
     -----
-    The in-memory aperture correction map type is just a `dict` from `str`
-    to `~.fields.BaseField`, so the `serialize` and `deserialize` methods are
+    The in-memory aperture correction map type is just a `dict` from `str` to
+    `~tadpl.fields.BaseField`, so the `serialize` and `deserialize` methods are
     defined here.
     """
 
@@ -119,7 +119,7 @@ class ApertureCorrectionMapSerializationModel(ArchiveTree):
         **kwargs
             Unsupported keyword arguments are accepted only to provide
             better error messages (raising
-            `.serialization.InvalidParameterError`).
+            `~tadpl.serialization.InvalidParameterError`).
         """
         if kwargs:
             raise InvalidParameterError(f"Unrecognized parameters for Image: {set(kwargs.keys())}.")

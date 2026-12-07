@@ -70,7 +70,7 @@ def kernel_to_legacy(
     """Convert to a legacy `lsst.afw.math.LinearCombinationKernel`.
 
     This only works if all spatial variation is handled by
-    `lsst.images.ChebyshevField`.
+    `tadpl.fields.ChebyshevField`.
     """
     from lsst.afw.math import FixedKernel as LegacyFixedKernel
     from lsst.afw.math import LinearCombinationKernel as LegacyLinearCombinationKernel

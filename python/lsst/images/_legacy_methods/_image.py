@@ -100,7 +100,7 @@ def image_from_legacy_hdu_list(
     *,
     fits_wcs_frame: Frame | None = DEFAULT_PIXEL_FRAME,
 ) -> Image:
-    """Reconstruct an `~lsst.images.Image` from a cut-down HDU list whose
+    """Reconstruct an `~tadpl.Image` from a cut-down HDU list whose
     image HDU may have been written by `lsst.afw.image`.
 
     This reads only the first two HDUs (the primary HDU and the image
@@ -115,14 +115,14 @@ def image_from_legacy_hdu_list(
         HDU list whose first HDU is the primary header and whose second
         HDU holds the image pixels.
     fits_wcs_frame
-        Pixel-grid `~lsst.images.Frame` for the
-        `~lsst.images.SkyProjection` reconstructed from the image HDU's
+        Pixel-grid `~tadpl.Frame` for the
+        `~tadpl.SkyProjection` reconstructed from the image HDU's
         FITS WCS.  Defaults to a plain pixel frame; pass `None` to skip
         attaching a projection.
 
     Returns
     -------
-    `~lsst.images.Image`
+    `~tadpl.Image`
         The reconstructed image, ready to be re-serialized as a normal
         ``lsst.images`` file.
 
@@ -157,14 +157,13 @@ def image_read_legacy(
         If `True`, ensure that writing the image back out again will
         exactly preserve quantization-compressed pixel values.  This causes
         the arrays to be marked as read-only and stores the original binary
-        table data for those planes in memory. If the `Image` is copied,
+        table data for those planes in memory. If the `~tadpl.Image` is copied,
         the precompressed pixel values are not transferred to the copy.
     ext
         Name or index of the FITS HDU to read.
     fits_wcs_frame
-        If not `None` and the HDU containing the image has a FITS WCS,
-        attach a `SkyProjection` to the returned image by converting that
-        WCS.
+        If not `None` and the HDU containing the image has a FITS WCS, attach a
+        `~tadpl.SkyProjection` to the returned image by converting that WCS.
     """
     opaque_metadata = fits.FitsOpaqueMetadata()
     with ExitStack() as exit_stack:
@@ -207,8 +206,8 @@ def image_read_legacy_hdu(
         The same HDU opened as a binary table, if the compressed pixel values
         are to be kept so the image can be written back out unchanged.
     fits_wcs_frame
-        If not `None` and the HDU has a FITS WCS, attach a `SkyProjection` to
-        the returned image by converting that WCS.
+        If not `None` and the HDU has a FITS WCS, attach a
+        `~tadpl.SkyProjection` to the returned image by converting that WCS.
     """
     unit: astropy.units.UnitBase | None = None
     if (fits_unit := hdu.header.pop("BUNIT", None)) is not None:

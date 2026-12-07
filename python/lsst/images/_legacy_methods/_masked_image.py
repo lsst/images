@@ -106,7 +106,7 @@ def masked_image_from_legacy_hdu_list(  # numpydoc ignore=PR01
     *,
     fits_wcs_frame: Frame | None = DEFAULT_PIXEL_FRAME,
 ) -> MaskedImage:
-    """Reconstruct a `~lsst.images.MaskedImage` from a cut-down FITS HDU
+    """Reconstruct a `~tadpl.MaskedImage` from a cut-down FITS HDU
     list whose HDUs may have been written by `lsst.afw.image`.
 
     This assumes the ``PRIMARY``, ``IMAGE``, ``MASK``, and ``VARIANCE``
@@ -122,14 +122,14 @@ def masked_image_from_legacy_hdu_list(  # numpydoc ignore=PR01
         HDU list with ``IMAGE``, ``MASK``, and ``VARIANCE`` extensions and
         a primary HDU.
     fits_wcs_frame
-        Pixel-grid `~lsst.images.Frame` for the
-        `~lsst.images.SkyProjection` reconstructed from the FITS WCS.
+        Pixel-grid `~tadpl.Frame` for the
+        `~tadpl.SkyProjection` reconstructed from the FITS WCS.
         Defaults to a plain pixel frame; pass `None` to skip attaching a
         projection.
 
     Returns
     -------
-    `~lsst.images.MaskedImage`
+    `~tadpl.MaskedImage`
         The reconstructed masked image.
 
     Raises
@@ -202,7 +202,7 @@ def masked_image_read_legacy(
         exactly preserve quantization-compressed pixel values.  This causes
         the image and variance plane arrays to be marked as read-only and
         stores the original binary table data for those planes in memory.
-        If the `~lsst.images.MaskedImage` is copied, the precompressed
+        If the `~tadpl.MaskedImage` is copied, the precompressed
         pixel values are not transferred to the copy.
     plane_map
         A mapping from legacy mask plane name to the new plane name and
@@ -213,7 +213,7 @@ def masked_image_read_legacy(
         A component to read instead of the full image.
     fits_wcs_frame
         If not `None` and the HDU containing the image plane has a FITS
-        WCS, attach a `~lsst.images.SkyProjection` to the returned masked
+        WCS, attach a `~tadpl.SkyProjection` to the returned masked
         image by converting that WCS.  When ``component`` is one of
         ``"image"``, ``"mask"``, or ``"variance"``, a FITS WCS from the
         component HDU is used instead (all three should have the same WCS).
@@ -263,7 +263,7 @@ def masked_image_read_legacy_hdus(
     component
         A component to read instead of the full image.
     fits_wcs_frame
-        If not `None`, attach a `~lsst.images.SkyProjection` converted from
+        If not `None`, attach a `~tadpl.SkyProjection` converted from
         the FITS WCS, as in `masked_image_read_legacy`.
     """
     # A caller that passes opaque_metadata has already extracted the

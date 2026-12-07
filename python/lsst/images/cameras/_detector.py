@@ -238,7 +238,7 @@ class Detector(DescribableMixin):
     @property
     def bbox(self) -> Box:
         """Bounding box of the detector's science data region after amplifier
-        assembly (`.Box`).
+        assembly (`~tadpl.Box`).
         """
         return self._attributes.bbox
 
@@ -267,21 +267,23 @@ class Detector(DescribableMixin):
     @property
     def frame(self) -> DetectorFrame:
         """The coordinate system of this detector's trimmed, assembled pixel
-        grid (`.DetectorFrame`).
+        grid (`~tadpl.DetectorFrame`).
         """
         return self._frame
 
     @property
     def to_focal_plane(self) -> Transform[DetectorFrame, FocalPlaneFrame]:
         """The transform from pixels to focal-plane coordinates
-        (`.Transform` [`.DetectorFrame`, `.FocalPlaneFrame`]).
+        (`~tadpl.Transform` [`~tadpl.DetectorFrame`,
+        `~tadpl.FocalPlaneFrame`]).
         """
         return self._frames[self._frame, self._frames.focal_plane(self.visit)]
 
     @property
     def to_field_angle(self) -> Transform[DetectorFrame, FieldAngleFrame]:
         """The transform from pixels to field angle coordinates
-        (`.Transform` [`.DetectorFrame`, `.FieldAngleFrame`]).
+        (`~tadpl.Transform` [`~tadpl.DetectorFrame`,
+        `~tadpl.FieldAngleFrame`]).
         """
         return self._frames[self._frame, self._frames.field_angle(self.visit)]
 
@@ -477,7 +479,7 @@ class DetectorSerializationModel(ArchiveTree):
         **kwargs
             Unsupported keyword arguments are accepted only to provide
             better error messages (raising
-            `.serialization.InvalidParameterError`).
+            `~tadpl.serialization.InvalidParameterError`).
         """
         if kwargs:
             raise InvalidParameterError(f"Unrecognized parameters for Detector: {set(kwargs.keys())}.")

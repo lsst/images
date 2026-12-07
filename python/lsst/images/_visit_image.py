@@ -116,8 +116,8 @@ class VisitImage(MaskedImage):
     Parameters
     ----------
     image
-        The main image plane.  If this has a `SkyProjection`, it will be used
-        for all planes unless a ``sky_projection`` is passed separately.
+        The main image plane.  If this has a `~tadpl.SkyProjection`, it will be
+        used for all planes unless a ``sky_projection`` is passed separately.
     mask
         A bitmask image that annotates the main image plane.  Must have the
         same bounding box as ``image`` if provided.  Any attached
@@ -158,7 +158,7 @@ class VisitImage(MaskedImage):
     detector
         Geometry and electronic information for the detector attached to this
         image.
-    aperture_corrections : `dict` [`str`, `~fields.BaseField`]
+    aperture_corrections : `dict` [`str`, `~tadpl.fields.BaseField`]
         Mapping from photometry algorithm name to the aperture correction for
         that algorithm.
     backgrounds
@@ -231,13 +231,13 @@ class VisitImage(MaskedImage):
     @property
     def sky_projection(self) -> SkyProjection[DetectorFrame]:
         """The projection that maps the pixel grid to the sky
-        (`SkyProjection` [`DetectorFrame`]).
+        (`~tadpl.SkyProjection` [`~tadpl.DetectorFrame`]).
         """
         return cast(SkyProjection[DetectorFrame], super().sky_projection)
 
     @property
     def bounds(self) -> Bounds:
-        """The region where pixels are valid (`Bounds`)."""
+        """The region where pixels are valid (`~tadpl.Bounds`)."""
         return self._bounds
 
     @property
@@ -260,7 +260,8 @@ class VisitImage(MaskedImage):
 
     @property
     def astropy_wcs(self) -> SkyProjectionAstropyView:
-        """An Astropy WCS for the pixel arrays (`SkyProjectionAstropyView`).
+        """An Astropy WCS for the pixel arrays
+        (`~tadpl.SkyProjectionAstropyView`).
 
         Notes
         -----
@@ -284,7 +285,7 @@ class VisitImage(MaskedImage):
     @property
     def photometric_scaling(self) -> Field | None:
         """Field that multiplies a post-ISR image to yield the calibrated
-        image (~`fields.BaseField`).
+        image (~`~tadpl.fields.BaseField`).
         """
         return self._photometric_scaling
 
@@ -297,7 +298,7 @@ class VisitImage(MaskedImage):
     @property
     def psf(self) -> PointSpreadFunction:
         """The point-spread function model for this image
-        (`.psfs.PointSpreadFunction`).
+        (`~tadpl.psfs.PointSpreadFunction`).
         """
         if isinstance(self._psf, ArchiveReadError):
             raise self._psf
@@ -317,14 +318,14 @@ class VisitImage(MaskedImage):
     @property
     def aperture_corrections(self) -> ApertureCorrectionMap:
         """A mapping from photometry algorithm name to the aperture correction
-        field for that algorithm (`dict` [`str`, `~.fields.BaseField`]).
+        field for that algorithm (`dict` [`str`, `~tadpl.fields.BaseField`]).
         """
         return self._aperture_corrections
 
     @property
     def backgrounds(self) -> BackgroundMap:
         """A mapping of backgrounds associated with this image
-        (`BackgroundMap`).
+        (`~tadpl.BackgroundMap`).
         """
         return self._backgrounds
 
@@ -903,8 +904,8 @@ class VisitImage(MaskedImage):
             exactly preserve quantization-compressed pixel values.  This causes
             the image and variance plane arrays to be marked as read-only and
             stores the original binary table data for those planes in memory.
-            If the `MaskedImage` is copied, the precompressed pixel values are
-            not transferred to the copy.
+            If the `~tadpl.MaskedImage` is copied, the precompressed pixel
+            values are not transferred to the copy.
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default)

@@ -85,16 +85,16 @@ def mask_from_legacy(
     plane_map
         A mapping from legacy mask plane name to the new plane name and
         description.  If not provided, the right legacy mask plane will be
-        guessed, but this can depend on which mask planes the legacy
-        mask actually has set.  Planes from
-        `get_legacy_optional_mask_planes` are added when the legacy mask
-        defines them and has pixels set in them.
+        guessed, but this can depend on which mask planes the legacy mask
+        actually has set.  Planes from
+        `~lsst.images.get_legacy_optional_mask_planes` are added when the
+        legacy mask defines them and has pixels set in them.
     sky_projection
         Projection from pixels to sky.
 
     Returns
     -------
-    `Mask`
+    `~tadpl.Mask`
         Converted mask.
     """
     return mask_from_legacy_array(
@@ -213,20 +213,20 @@ def mask_read_legacy(
     plane_map
         A mapping from legacy mask plane name to the new plane name and
         description.  If not provided, the right legacy mask plane will be
-        guessed, but this can depend on which mask planes the legacy
-        mask actually has set.  Planes from
-        `get_legacy_optional_mask_planes` are added when the legacy mask
-        defines them and has pixels set in them.
+        guessed, but this can depend on which mask planes the legacy mask
+        actually has set.  Planes from
+        `~lsst.images.get_legacy_optional_mask_planes` are added when the
+        legacy mask defines them and has pixels set in them.
     ext
         Name or index of the FITS HDU to read.
     fits_wcs_frame
         If not `None` and the HDU containing the mask has a FITS WCS,
-        attach a `SkyProjection` to the returned mask by converting that
+        attach a `~tadpl.SkyProjection` to the returned mask by converting that
         WCS.
 
     Returns
     -------
-    `Mask`
+    `~tadpl.Mask`
         Mask read from the file.
     """
     opaque_metadata = fits.FitsOpaqueMetadata()
@@ -263,8 +263,8 @@ def mask_read_legacy_hdu(
         description, as in `mask_from_legacy`.  Not used when the HDU
         describes its planes with ``MSKN`` cards.
     fits_wcs_frame
-        If not `None` and the HDU has a FITS WCS, attach a `SkyProjection` to
-        the returned mask by converting that WCS.
+        If not `None` and the HDU has a FITS WCS, attach a
+        `~tadpl.SkyProjection` to the returned mask by converting that WCS.
     strip_legacy_planes
         If `True` (default), delete the ``MP_`` cards.  If `False`, keep them,
         re-indexed to the planes of the returned mask.
@@ -321,8 +321,8 @@ def mask_read_legacy_hdu(
 
 
 def get_legacy_visit_image_mask_planes() -> dict[str, MaskPlane]:
-    """Return a mapping from legacy mask plane name to `MaskPlane` instance
-    for LSST visit images, c. DP2.
+    """Return a mapping from legacy mask plane name to `~tadpl.MaskPlane`
+    instance for LSST visit images, c. DP2.
     """
     return {
         "BAD": MaskPlane("BAD", "Bad pixel in the instrument, including bad amplifiers."),
@@ -357,8 +357,8 @@ def get_legacy_visit_image_mask_planes() -> dict[str, MaskPlane]:
 
 
 def get_legacy_difference_image_mask_planes() -> dict[str, MaskPlane]:
-    """Return a mapping from legacy mask plane name to `MaskPlane` instance
-    for LSST difference images, c. DP2.
+    """Return a mapping from legacy mask plane name to `~tadpl.MaskPlane`
+    instance for LSST difference images, c. DP2.
     """
     result = get_legacy_visit_image_mask_planes()
     result["DETECTED_NEGATIVE"] = MaskPlane(
@@ -380,8 +380,8 @@ def get_legacy_difference_image_mask_planes() -> dict[str, MaskPlane]:
 
 
 def get_legacy_deep_coadd_mask_planes() -> dict[str, MaskPlane]:
-    """Return a mapping from legacy mask plane name to `MaskPlane` instance
-    for LSST deep coadds, c. DP2.
+    """Return a mapping from legacy mask plane name to `~tadpl.MaskPlane`
+    instance for LSST deep coadds, c. DP2.
     """
     return {
         "NO_DATA": MaskPlane("NO_DATA", "No data was available for this pixel."),
@@ -421,9 +421,9 @@ def get_legacy_deep_coadd_mask_planes() -> dict[str, MaskPlane]:
 
 
 def get_legacy_non_cell_coadd_mask_planes() -> dict[str, MaskPlane]:
-    """Return a mapping from legacy mask plane name to `MaskPlane` instance
-    for LSST non-cell coadds such as ``template_coadd`` in DP2, and all
-    DP1 coadds.
+    """Return a mapping from legacy mask plane name to `~tadpl.MaskPlane`
+    instance for LSST non-cell coadds such as ``template_coadd`` in DP2, and
+    all DP1 coadds.
 
     These coadds carry the visit-level planes propagated from their input
     warps in addition to the coadd-specific planes, and flag chip edges with
@@ -449,12 +449,12 @@ def get_legacy_non_cell_coadd_mask_planes() -> dict[str, MaskPlane]:
 
 
 def get_legacy_template_mask_planes() -> dict[str, MaskPlane]:
-    """Return a mapping from legacy mask plane name to `MaskPlane` instance
-    for image differencing template images.
+    """Return a mapping from legacy mask plane name to `~tadpl.MaskPlane`
+    instance for image differencing template images.
 
     Returns
     -------
-    plane_map : `dict` [`str`, `MaskPlane`]
+    plane_map : `dict` [`str`, `~tadpl.MaskPlane`]
         Mapping from legacy mask plane name to the plane it becomes.
     """
     result = get_legacy_non_cell_coadd_mask_planes()
@@ -470,14 +470,14 @@ def get_legacy_template_mask_planes() -> dict[str, MaskPlane]:
 
 
 def get_legacy_optional_mask_planes() -> dict[str, MaskPlane]:
-    """Return a mapping from legacy mask plane name to `MaskPlane` instance
-    for the planes that only some images carry.
+    """Return a mapping from legacy mask plane name to `~tadpl.MaskPlane`
+    instance for the planes that only some images carry.
 
     Source injection defines these planes, but otherwise they are not used.
 
     Returns
     -------
-    plane_map : `dict` [`str`, `MaskPlane`]
+    plane_map : `dict` [`str`, `~tadpl.MaskPlane`]
         Mapping from legacy mask plane name to the plane it becomes.
     """
     return {
@@ -527,7 +527,8 @@ def _resolve_legacy_plane_map(
     -------
     plane_map
         The given (or guessed) map, plus the planes of
-        `get_legacy_optional_mask_planes` that ``array`` has pixels set in.
+        `~lsst.images.get_legacy_optional_mask_planes` that ``array`` has
+        pixels set in.
     """
     resolved = dict(plane_map) if plane_map is not None else _guess_legacy_plane_map(old_planes)
     for old_name, plane in get_legacy_optional_mask_planes().items():
@@ -573,8 +574,8 @@ def _reindex_legacy_plane_cards(
         Mapping from legacy mask plane name to its original (on-disk) bit
         index, as returned by `MaskPlane.read_legacy`.
     plane_map
-        Mapping from legacy mask plane name to the `MaskPlane` it was remapped
-        to in ``schema``.
+        Mapping from legacy mask plane name to the `~tadpl.MaskPlane` it was
+        remapped to in ``schema``.
     schema
         The reconstructed schema that defines the new bit positions.
 

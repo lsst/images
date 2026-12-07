@@ -171,7 +171,7 @@ API Changes
 
 - ``XY`` and ``YX`` pairs are now serialized as JSON objects with ``x`` and ``y`` keys instead of two-element arrays, so the dimension order is explicit in serialized files.
   Validation (and therefore reading) still accepts the previous array form, which remains in files that cannot be rewritten and so stays readable indefinitely, even if a future schema version stops documenting it.
-  Pydantic model fields that parameterize a pair (e.g. ``YX[int]``) must use the new `lsst.images.SerializableXY` / `lsst.images.SerializableYX` annotations to get this serialization, because Pydantic bypasses custom schema hooks for parameterized named tuples. (`DM-55473 <https://rubinobs.atlassian.net/browse/DM-55473>`_)
+  Pydantic model fields that parameterize a pair (e.g. ``YX[int]``) must use the new ``lsst.images.SerializableXY`` / ``lsst.images.SerializableYX`` annotations to get this serialization, because Pydantic bypasses custom schema hooks for parameterized named tuples. (`DM-55473 <https://rubinobs.atlassian.net/browse/DM-55473>`_)
 - Added ``GeneralizedImage.bbox_from_sky_circle`` and ``Box.from_sky_circle`` to calculate a bounding box from an RA/Dec and radius. (`DM-55514 <https://rubinobs.atlassian.net/browse/DM-55514>`_)
 - Renamed ``lsst.images.cells.CellCoadd.from_legacy`` to ``from_legacy_cell_coadd``, for consistency with the to-legacy conversion methods. (`DM-55584 <https://rubinobs.atlassian.net/browse/DM-55584>`_)
 
@@ -231,7 +231,7 @@ API Changes
     The corollary of this change is that there is now ``CellCoadd.to_legacy_cell_coadd``.
     ``CellCoadd.to_legacy_exposure`` has been removed with no deprecation period.
 
-  * The ``lsst.images.Box`` constructor now raises `TypeError` if its arguments are not `~lsst.images.Interval` instances, instead of silently constructing a broken box. (`DM-55488 <https://rubinobs.atlassian.net/browse/DM-55488>`_)
+  * The ``lsst.images.Box`` constructor now raises `TypeError` if its arguments are not `Interval <tadpl.Interval>` instances, instead of silently constructing a broken box. (`DM-55488 <https://rubinobs.atlassian.net/browse/DM-55488>`_)
 
 Documentation Changes
 ---------------------

@@ -89,8 +89,8 @@ class CellCoadd(MaskedImage):
     Parameters
     ----------
     image
-        The main image plane.  If this has a `.SkyProjection`, it will be used
-        for all planes unless a ``sky_projection`` is passed separately.
+        The main image plane.  If this has a `~tadpl.SkyProjection`, it will be
+        used for all planes unless a ``sky_projection`` is passed separately.
     mask
         A bitmask image that annotates the main image plane.  Must have the
         same bounding box as ``image`` if provided.  Any attached
@@ -210,14 +210,14 @@ class CellCoadd(MaskedImage):
     def mask_fractions(self) -> Mapping[str, Image]:
         """A mapping from an input-image mask plane name to an image of the
         weights sums of that plane
-        (`~collections.abc.Mapping` [`str`, `.Image`]).
+        (`~collections.abc.Mapping` [`str`, `~tadpl.Image`]).
         """
         return self._mask_fractions
 
     @property
     def noise_realizations(self) -> Sequence[Image]:
         """A sequence of images with Monte Carlo realizations of the noise in
-        the coadd (`~collections.abc.Sequence` [`.Image`]).
+        the coadd (`~collections.abc.Sequence` [`~tadpl.Image`]).
         """
         return self._noise_realizations
 
@@ -229,7 +229,7 @@ class CellCoadd(MaskedImage):
     @property
     def sky_projection(self) -> SkyProjection[TractFrame]:
         """The projection that maps the pixel grid to the sky
-        (`.SkyProjection` [`.TractFrame`]).
+        (`~tadpl.SkyProjection` [`~tadpl.TractFrame`]).
         """
         return cast(SkyProjection[TractFrame], super().sky_projection)
 
@@ -251,13 +251,15 @@ class CellCoadd(MaskedImage):
     @property
     def bounds(self) -> CellGridBounds:
         """The grid of cells that overlap this coadd and a set of missing
-        cells (`CellGridBounds`).
+        cells (`~tadpl.cells.CellGridBounds`).
         """
         return self._psf.bounds
 
     @property
     def grid(self) -> CellGrid:
-        """The grid of cells that overlap this coadd (`CellGrid`)."""
+        """The grid of cells that overlap this coadd
+        (`~tadpl.cells.CellGrid`).
+        """
         return self._psf.bounds.grid
 
     @property
@@ -272,7 +274,7 @@ class CellCoadd(MaskedImage):
     @property
     def backgrounds(self) -> BackgroundMap:
         """A mapping of backgrounds associated with this image
-        (`.BackgroundMap`).
+        (`~tadpl.BackgroundMap`).
         """
         return self._backgrounds
 
@@ -911,7 +913,8 @@ class CellCoaddSerializationModel[P: pydantic.BaseModel](MaskedImageSerializatio
             Whether to read and attach provenance information.
         **kwargs
             Unsupported keyword arguments are accepted only to provide better
-            error messages (raising `.serialization.InvalidParameterError`).
+            error messages (raising
+            `~tadpl.serialization.InvalidParameterError`).
         """
         if kwargs:
             raise InvalidParameterError(f"Unrecognized parameters for CellCoadd: {set(kwargs.keys())}.")

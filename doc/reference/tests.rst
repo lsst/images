@@ -7,3 +7,4 @@ Test Utilities
    :no-main-docstr:
    :no-inheritance-diagram:
    :inherited-members:
+   :allowed-package-names: lsst.images

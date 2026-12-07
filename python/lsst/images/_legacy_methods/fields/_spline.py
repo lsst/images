@@ -48,12 +48,12 @@ def spline_field_from_legacy_background(
 
     Notes
     -----
-    `SplineField.render` and the `lsst.afw` background interpolator both
-    use Akima splines, but with slightly different boundary conditions.
-    They should produce equivalent to single-precision round-off error
-    when evaluated within the region enclosed by bin centers (i.e. where
-    no extrapolation is necessary) and when there are five or more
-    points to be interpolated in each row and column.
+    `tadpl.fields.SplineField.render` and the `lsst.afw` background
+    interpolator both use Akima splines, but with slightly different boundary
+    conditions. They should produce equivalent to single-precision round-off
+    error when evaluated within the region enclosed by bin centers (i.e. where
+    no extrapolation is necessary) and when there are five or more points to be
+    interpolated in each row and column.
     """
     from lsst.afw.math import ApproximateControl, Interpolate
 

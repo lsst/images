@@ -44,7 +44,7 @@ class PatchDefinition(pydantic.BaseModel, frozen=True):
 
     @property
     def outer_bbox(self) -> Box:
-        """The outer bounding box of this patch (`.Box`)."""
+        """The outer bounding box of this patch (`~tadpl.Box`)."""
         return self.cells.bbox
 
     @staticmethod

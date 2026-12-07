@@ -217,7 +217,7 @@ class CoaddProvenance(DescribableMixin):
         options : `DescribeOptions`, optional
             Rendering options.  `DescribeOptions.brief` reports only the
             number of input images, which no column scan is needed to count.
-        bounds : `CellGridBounds`, optional
+        bounds : `~tadpl.cells.CellGridBounds`, optional
             Cells the image this provenance belongs to has data for.  When
             given, the number of cells with contributions is reported as a
             fraction of them.
@@ -538,7 +538,7 @@ class CoaddProvenanceSerializationModel(ArchiveTree):
         **kwargs
             Unsupported keyword arguments are accepted only to provide
             better error messages (raising
-            `.serialization.InvalidParameterError`).
+            `~tadpl.serialization.InvalidParameterError`).
 
         Notes
         -----

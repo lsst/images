@@ -120,8 +120,8 @@ class PSFExWrapper(LegacyPointSpreadFunction):
         """Serialize the PSF to an archive.
 
         This method is intended to be usable as the callback function passed to
-        `.serialization.OutputArchive.serialize_direct` or
-        `.serialization.OutputArchive.serialize_pointer`.
+        `tadpl.serialization.OutputArchive.serialize_direct` or
+        `tadpl.serialization.OutputArchive.serialize_pointer`.
 
         Parameters
         ----------
@@ -201,7 +201,7 @@ class PSFExSerializationModel(serialization.ArchiveTree):
         """Deserialize the PSF from an archive.
 
         This method is intended to be usable as the callback function passed to
-        `.serialization.InputArchive.deserialize_pointer`.
+        `tadpl.serialization.InputArchive.deserialize_pointer`.
 
         Parameters
         ----------
@@ -210,7 +210,7 @@ class PSFExSerializationModel(serialization.ArchiveTree):
         **kwargs
             Unsupported keyword arguments are accepted only to provide
             better error messages (raising
-            `.serialization.InvalidParameterError`).
+            `~tadpl.serialization.InvalidParameterError`).
         """
         if kwargs:
             raise serialization.InvalidParameterError(

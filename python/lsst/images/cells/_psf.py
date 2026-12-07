@@ -64,9 +64,10 @@ class CellPointSpreadFunction(PointSpreadFunction):
     Unlike most PSF model types, `CellPointSpreadFunction` can be subset via
     slicing:
 
-    - a bounding `.Box` for a subimage, which returns a new PSF with only the
-      cells that cover that subimage;
-    - a `CellIJ` index, which returns the kernel image for that cell.
+    - a bounding `~tadpl.Box` for a subimage, which returns a new PSF with only
+      the cells that cover that subimage;
+    - a `~tadpl.cells.CellIJ` index, which returns the kernel image for that
+      cell.
     """
 
     def __init__(
@@ -81,7 +82,7 @@ class CellPointSpreadFunction(PointSpreadFunction):
 
     @property
     def grid(self) -> CellGrid:
-        """The grid that defines the PSF's cells (`CellGrid`).
+        """The grid that defines the PSF's cells (`~tadpl.cells.CellGrid`).
 
         Notes
         -----
@@ -92,7 +93,9 @@ class CellPointSpreadFunction(PointSpreadFunction):
 
     @property
     def bounds(self) -> CellGridBounds:
-        """The bounds where the PSF can be evaluated (`CellGridBounds`)."""
+        """The bounds where the PSF can be evaluated
+        (`~tadpl.cells.CellGridBounds`).
+        """
         return self._bounds
 
     @cached_property
