@@ -20,19 +20,13 @@ import astropy.io.fits
 import astropy.units as u
 import numpy as np
 import pytest
+from tadpl import GeneralFrame, Image, MaskedImage, MaskPlane, MaskSchema, SkyProjection
+from tadpl.fits import FitsOpaqueMetadata
+from tadpl.tests import RoundtripFits
 
-from lsst.images import (
-    GeneralFrame,
-    Image,
-    MaskedImage,
-    MaskPlane,
-    MaskSchema,
-    SkyProjection,
-    get_legacy_visit_image_mask_planes,
-)
-from lsst.images.fits import FitsOpaqueMetadata
+from lsst.images import get_legacy_visit_image_mask_planes
+from lsst.images._legacy_methods._masked_image import fill_legacy_metadata
 from lsst.images.tests import (
-    RoundtripFits,
     compare_masked_image_to_legacy,
     reset_afw_mask_planes,  # noqa: F401
 )
@@ -196,7 +190,7 @@ def test_repeated_legacy_metadata_keys(reset_afw_mask_planes: None) -> None:  # 
     masked_image = make_masked_image()
     masked_image._opaque_metadata = opaque_metadata
     legacy_metadata = PropertyList()
-    masked_image._fill_legacy_metadata(legacy_metadata)
+    fill_legacy_metadata(masked_image, legacy_metadata)
     assert legacy_metadata.getArray("BGMEAN") == [1.5, 2.5]
     assert legacy_metadata["PLATFORM"] == "lsstcam"
 

@@ -10,10 +10,11 @@
 # license that can be found in the LICENSE file.
 from __future__ import annotations
 
+from tadpl.serialization import class_for_schema, public_type_for_schema
+from tadpl.serialization._io import _REGISTRY
+
 from lsst.images import VisitImage
 from lsst.images._visit_image import VisitImageSerializationModel
-from lsst.images.serialization import class_for_schema, public_type_for_schema
-from lsst.images.serialization._io import _REGISTRY
 
 
 def test_visit_image_registered() -> None:

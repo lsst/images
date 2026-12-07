@@ -20,11 +20,12 @@ import click
 import click.testing
 import pytest
 from click.testing import CliRunner
+from tadpl import fits as images_fits
+from tadpl.cli import main
+from tadpl.serialization import backend_for_path
+from tadpl.tests import current_fixture_path
 
-from lsst.images import fits as images_fits
-from lsst.images.cli import main
-from lsst.images.serialization import backend_for_path
-from lsst.images.tests import current_fixture_path, get_dp2_exposure_record
+from lsst.images.tests import get_dp2_exposure_record
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 
@@ -298,16 +299,15 @@ def test_preserves_existing_output_on_read_failure(tmp_path: Path) -> None:
 
 
 def test_subcommands_present() -> None:
-    """Test that the minify, reformat, extract-test-data, verify-rewrite, and
-    fuzz-masked-image are listed by --help.
+    """Test that the commands this package adds to tadpl-admin are listed by
+    --help.
     """
     result = CliRunner().invoke(main, ["--help"])
     assert result.exit_code == 0, result.output
-    assert "minify" in result.output
-    assert "reformat" in result.output
+    assert "convert" in result.output
     assert "extract-test-data" in result.output
+    assert "extract-obs-info-test-data" in result.output
     assert "verify-rewrite" in result.output
-    assert "fuzz-masked-image" in result.output
 
 
 def test_extract_test_data_help() -> None:
@@ -325,47 +325,21 @@ def test_verify_rewrite_help() -> None:
 @pytest.mark.parametrize(
     "args",
     [
-        ["-h"],
         ["convert", "-h"],
-        ["inspect", "-h"],
-        ["minify", "-h"],
-        ["reformat", "-h"],
         ["extract-test-data", "-h"],
         ["extract-test-data", "dp2", "-h"],
         ["verify-rewrite", "-h"],
-        ["fuzz-masked-image", "-h"],
-        ["schemas", "-h"],
-        ["schemas", "write", "-h"],
-        ["schemas", "check", "-h"],
-        ["fixtures", "-h"],
-        ["fixtures", "check", "-h"],
-        ["fixtures", "refresh", "-h"],
-        ["fixtures", "freeze", "-h"],
-        ["fixtures", "coverage", "-h"],
     ],
     ids=[
-        "root",
         "convert",
-        "inspect",
-        "minify",
-        "reformat",
         "extract-test-data",
         "extract-test-data-dp2",
         "verify-rewrite",
-        "fuzz-masked-image",
-        "schemas",
-        "schemas-write",
-        "schemas-check",
-        "fixtures",
-        "fixtures-check",
-        "fixtures-refresh",
-        "fixtures-freeze",
-        "fixtures-coverage",
     ],
 )
 def test_short_help_alias(args: list[str]) -> None:
-    """Test that -h is an alias for --help on the group and every
-    subcommand.
+    """Test that -h is an alias for --help on every command this package
+    adds to tadpl-admin.
     """
     result = CliRunner().invoke(main, args)
     assert result.exit_code == 0, result.output
@@ -417,6 +391,8 @@ def test_fixtures_check_reports_a_clean_tree() -> None:
             str(Path(__file__).parent / "data" / "schemas"),
             "--schema-dir",
             str(Path(__file__).parent.parent / "schemas"),
+            "--package",
+            "lsst.images",
             "--exempt",
             "psfex_psf",
         ],
@@ -431,7 +407,17 @@ def test_fixtures_coverage_reports_positions_for_a_composite() -> None:
     or widening a fixture cannot turn this into a failure.
     """
     result = click.testing.CliRunner().invoke(
-        main, ["fixtures", "coverage", "--dir", str(FIXTURE_DIR), "--schema", "cell_coadd"]
+        main,
+        [
+            "fixtures",
+            "coverage",
+            "--dir",
+            str(FIXTURE_DIR),
+            "--package",
+            "lsst.images",
+            "--schema",
+            "cell_coadd",
+        ],
     )
     assert result.exit_code == 0, result.output
     assert result.output.startswith("cell_coadd ")
@@ -442,7 +428,18 @@ def test_fixtures_coverage_emits_parseable_json() -> None:
     """Verify 'fixtures coverage --format json' emits a JSON object."""
     result = click.testing.CliRunner().invoke(
         main,
-        ["fixtures", "coverage", "--dir", str(FIXTURE_DIR), "--schema", "cell_coadd", "--format", "json"],
+        [
+            "fixtures",
+            "coverage",
+            "--dir",
+            str(FIXTURE_DIR),
+            "--package",
+            "lsst.images",
+            "--schema",
+            "cell_coadd",
+            "--format",
+            "json",
+        ],
     )
     assert result.exit_code == 0, result.output
     parsed = json.loads(result.output)

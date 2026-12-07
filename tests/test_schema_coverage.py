@@ -8,12 +8,10 @@
 #
 # Use of this source code is governed by a 3-clause BSD-style
 # license that can be found in the LICENSE file.
-"""The fixture coverage reporter, exercised through purpose-built schemas.
+"""The fixture coverage reporter, run over the fixtures in this repository.
 
-The mechanics are pinned with doubles rather than the package's own schemas,
-so a new model or a new fixture variant cannot turn these into failures.  The
-checks against the committed tree assert structure that stays true as the tree
-grows, never counts.
+The checks assert structure that stays true as the tree grows, never counts,
+so a new model or a new fixture variant cannot turn these into failures.
 """
 
 from __future__ import annotations
@@ -21,12 +19,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
-from lsst.images.tests import (
-    schema_coverage,
-)
+from tadpl.tests import schema_coverage
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
+
+PACKAGE = "lsst.images"
+"""The package whose schemas the fixtures in this repository belong to."""
 
 
 def test_committed_tree_credits_a_sub_schema_from_a_container() -> None:
@@ -36,7 +34,7 @@ def test_committed_tree_credits_a_sub_schema_from_a_container() -> None:
     tree is credited by a fixture that is not its own, which is what the
     aggregation exists to capture.
     """
-    report = schema_coverage(FIXTURE_DIR)
+    report = schema_coverage(FIXTURE_DIR, package=PACKAGE)
     borrowed = {
         coverage.name: sorted(coverage.sources)
         for coverage in report.schemas.values()
@@ -48,7 +46,7 @@ def test_committed_tree_credits_a_sub_schema_from_a_container() -> None:
 @pytest.mark.parametrize("schema", ["cell_coadd", "visit_image"])
 def test_committed_composites_report_their_sub_schema_positions(schema: str) -> None:
     """Verify a real composite reports positions it actually holds."""
-    report = schema_coverage(FIXTURE_DIR)
+    report = schema_coverage(FIXTURE_DIR, package=PACKAGE)
     (coverage,) = [c for c in report.schemas.values() if c.name == schema]
     assert coverage.positions
     assert any(position.reached for position in coverage.positions)

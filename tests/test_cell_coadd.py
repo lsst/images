@@ -22,44 +22,40 @@ from typing import Any
 
 import numpy as np
 import pytest
-
-from lsst.images import YX, BoundsError, Box, Interval, MaskPlane, get_legacy_deep_coadd_mask_planes
-from lsst.images.cells import (
-    CellCoadd,
-    CellField,
-    CellGrid,
-    CellGridBounds,
-    CellIJ,
-    CellPointSpreadFunctionSerializationModel,
-    CoaddProvenance,
-    PatchDefinition,
-)
-from lsst.images.describe import DescribeOptions, Report
-from lsst.images.fits import FitsCompressionOptions, FitsInputArchive
-from lsst.images.serialization import (
-    JsonRef,
-    class_for_schema,
-    parameterize_tree,
-    read_archive,
-)
-from lsst.images.tests import (
-    DP2_COADD_DATA_ID,
-    DP2_COADD_MISSING_CELL,
+from tadpl import YX, BoundsError, Box, Interval, MaskPlane
+from tadpl.cells import CellGrid, CellGridBounds, CellIJ
+from tadpl.describe import DescribeOptions, Report
+from tadpl.fits import FitsCompressionOptions, FitsInputArchive
+from tadpl.serialization import JsonRef, class_for_schema, parameterize_tree, read_archive
+from tadpl.tests import (
     RoundtripFits,
     RoundtripJson,
     RoundtripNdf,
     add_gradient_background,
-    assert_cell_coadds_equal,
     assert_images_equal,
     assert_masked_images_equal,
     assert_psfs_equal,
     assert_values_equal,
     check_bounds_contains_broadcasting,
+    current_fixture_path,
+)
+
+from lsst.images import get_legacy_deep_coadd_mask_planes
+from lsst.images.cells import (
+    CellCoadd,
+    CellField,
+    CellPointSpreadFunctionSerializationModel,
+    CoaddProvenance,
+    PatchDefinition,
+)
+from lsst.images.tests import (
+    DP2_COADD_DATA_ID,
+    DP2_COADD_MISSING_CELL,
+    assert_cell_coadds_equal,
     compare_cell_coadd_to_legacy,
     compare_masked_image_to_legacy,
     compare_psf_to_legacy,
     compare_sky_projection_to_legacy_wcs,
-    current_fixture_path,
     reset_afw_mask_planes,  # noqa: F401
 )
 
@@ -637,8 +633,8 @@ def test_multithreaded_read_reads_extra_planes_with_masked_image(
     # The fixture's planes are compressed in tiles of one 6x6 cell, and its
     # PSF by default in rows of 5 pixels.  These thresholds make the planes
     # and a PSF in 5x5 tiles, but not one in rows, worth a thread.
-    monkeypatch.setattr("lsst.images.fits._input_archive._MIN_THREADED_TILE_SIZE", 25)
-    monkeypatch.setattr("lsst.images.fits._input_archive._MIN_TWO_THREAD_TILE_SIZE", 25)
+    monkeypatch.setattr("tadpl.fits._input_archive._MIN_THREADED_TILE_SIZE", 25)
+    monkeypatch.setattr("tadpl.fits._input_archive._MIN_TWO_THREAD_TILE_SIZE", 25)
     path = tmp_path / "coadd.fits"
     compression_options = (
         {} if psf_tile_shape is None else {"psf": FitsCompressionOptions(tile_shape=psf_tile_shape)}

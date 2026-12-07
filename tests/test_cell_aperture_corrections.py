@@ -16,16 +16,11 @@ from typing import Any
 
 import numpy as np
 import pytest
+from tadpl import YX, BoundsError, Box
+from tadpl.cells import CellGrid, CellGridBounds, CellIJ
+from tadpl.json import JsonInputArchive, JsonOutputArchive
 
-from lsst.images import YX, BoundsError, Box
-from lsst.images.cells import (
-    CellApertureCorrectionMapSerializationModel,
-    CellField,
-    CellGrid,
-    CellGridBounds,
-    CellIJ,
-)
-from lsst.images.json import JsonInputArchive, JsonOutputArchive
+from lsst.images.cells import CellApertureCorrectionMapSerializationModel, CellField
 
 try:
     from lsst.cell_coadds import StitchedApertureCorrection as LegacyStitchedApertureCorrection

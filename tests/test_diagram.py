@@ -13,19 +13,13 @@ from __future__ import annotations
 from pathlib import Path
 
 from click.testing import CliRunner
+from tadpl.diagram import DEFAULT_LEAF_TYPES, build_graph, graph_from_file, make_policy, render
+from tadpl.serialization import JsonRef
+from tadpl.tests import current_fixture_path
 
 from lsst.images import VisitImageSerializationModel
 from lsst.images.cells import CellCoaddSerializationModel
 from lsst.images.cli import main
-from lsst.images.diagram import (
-    DEFAULT_LEAF_TYPES,
-    build_graph,
-    graph_from_file,
-    make_policy,
-    render,
-)
-from lsst.images.serialization import JsonRef
-from lsst.images.tests import current_fixture_path
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 

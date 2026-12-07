@@ -21,14 +21,8 @@ import json
 from pathlib import Path
 
 import pytest
-
-# Importing this registers the purpose-built schemas whose fixtures live under
-# fixture_doubles/.  It is a plain module rather than a test module so the
-# registration cannot depend on pytest's collection order.
-import schema_doubles  # noqa: F401
 from packaging.version import Version
-
-from lsst.images.serialization import (
+from tadpl.serialization import (
     ArchiveReadError,
     JsonRef,
     dump_schema,
@@ -36,7 +30,7 @@ from lsst.images.serialization import (
     parameterize_tree,
     read_archive,
 )
-from lsst.images.tests import (
+from tadpl.tests import (
     SchemaFixture,
     canonical_fixture_text,
     check_schema_fixtures,
@@ -58,15 +52,10 @@ Kept beside ``_DEVELOPMENT_SCHEMAS`` in style: an explicit list, so adding a
 schema without a fixture is a deliberate, reviewable act.
 """
 
-DOUBLE_DIR = Path(__file__).parent / "data" / "fixture_doubles"
+PACKAGE = "lsst.images"
+"""The package whose schemas the fixtures in this repository belong to."""
 
-# The ladder runs over the package's own fixtures and over the purpose-built
-# doubles, so every rung -- including the cross-version projection, which no
-# lsst.images schema can exercise yet -- has real cases from day one.
-_FIXTURES = sorted(
-    [*iter_schema_fixtures(FIXTURE_DIR), *iter_schema_fixtures(DOUBLE_DIR)],
-    key=lambda f: f.path,
-)
+_FIXTURES = sorted(iter_schema_fixtures(FIXTURE_DIR), key=lambda f: f.path)
 
 _READABLE = [f for f in _FIXTURES if not f.retired]
 _RETIRED = [f for f in _FIXTURES if f.retired]
@@ -87,7 +76,9 @@ def test_check_schema_fixtures_is_clean() -> None:
     A failure here names the remedy: 'fixtures refresh' for a development
     schema, or a SCHEMA_VERSION bump for a finalized one.
     """
-    problems = check_schema_fixtures(FIXTURE_DIR, schema_directory=SCHEMA_DIR, exempt=NO_FIXTURE)
+    problems = check_schema_fixtures(
+        FIXTURE_DIR, schema_directory=SCHEMA_DIR, exempt=NO_FIXTURE, package=PACKAGE
+    )
     assert not problems, "\n".join(problems)
 
 
@@ -146,7 +137,7 @@ def test_fixture_upgrades_on_write(fixture: SchemaFixture) -> None:
     One model class serves every version of its schema, so reading an older,
     compatible tree and writing it back should emit the current shape and
     stamps.  Re-reading the fixture's own output would only restate what
-    `~lsst.images.serialization.ArchiveTree` normalization already produced,
+    `~tadpl.serialization.ArchiveTree` normalization already produced,
     so this instead fabricates an older ``schema_version`` / ``schema_url`` /
     ``min_read_version`` on the fixture's payload -- in memory only, the
     committed file is never touched -- and validates that mutated payload
@@ -211,11 +202,10 @@ def test_fixture_conforms_to_its_schema_document(fixture: SchemaFixture) -> None
     development fixture is no longer skipped as it was before this ticket.
 
     A fixture whose schema looks finalized (no ``.dev`` suffix) but has no
-    frozen document under ``schemas/`` -- true of every purpose-built double
-    in ``schema_doubles``, which is never frozen or published -- falls back
-    to the live generated schema as well, provided the fixture is at that
-    schema's live version; an older fixture of such a schema has no document
-    of any kind to validate against and is still skipped.
+    frozen document under ``schemas/`` falls back to the live generated
+    schema as well, provided the fixture is at that schema's live version;
+    an older fixture of such a schema has no document of any kind to
+    validate against and is still skipped.
     """
     jsonschema = pytest.importorskip("jsonschema")
     tree_cls = fixture.tree_cls
@@ -261,12 +251,7 @@ def test_retired_fixture_is_rejected(fixture: SchemaFixture) -> None:
         read_fixture_tree(fixture)
 
 
-EXPECTED_DIVERGENCE: dict[tuple[str, str], str] = {
-    ("migration_test", "1.0.0"): (
-        "the 1-to-2 migration renames 'original' to 'renamed'; "
-        "test_migration_test_fixture_reads_from_disk asserts the transformed value"
-    ),
-}
+EXPECTED_DIVERGENCE: dict[tuple[str, str], str] = {}
 """Fixture pairs whose projection is expected to fail, with the reason each.
 
 A migration that renames or restructures a field defeats path-based
@@ -274,9 +259,8 @@ comparison by construction, and does so silently: the renamed path is absent
 from the older file, so the oracle reads it as later-born and never compares
 it, leaving a pair that passes while proving nothing about the migration.
 Such a pair is registered here and its migration test asserts the morphed
-result directly.  This is the sole registry of those declarations, and the
-only entry is a purpose-built double: no shipped schema has a second version
-yet.
+result directly.  This is the sole registry of those declarations, and no
+schema in this package has needed one yet.
 """
 
 

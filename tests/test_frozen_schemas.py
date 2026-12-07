@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from lsst.images.serialization import (
+from tadpl.serialization import (
     available_schema_classes,
     check_frozen_schemas,
     dump_schema,
@@ -23,14 +23,29 @@ from lsst.images.serialization import (
 
 REPO_SCHEMA_DIR = Path(__file__).parent.parent / "schemas"
 
+PACKAGE = "lsst.images"
+"""The package whose schemas are frozen from this repository."""
+
 
 def test_available_schema_classes() -> None:
-    """Verify enumeration finds the package's schemas, sorted by name."""
-    classes = available_schema_classes()
+    """Verify enumeration finds every schema of this package, and none of
+    those that tadpl owns.
+    """
+    classes = available_schema_classes(PACKAGE)
     names = [cls.SCHEMA_NAME for cls in classes]
-    assert names == sorted(names)
-    assert "image" in names
-    assert "cell_coadd" in names  # lazily-loaded built-in provider
+    assert names == [
+        "aperture_correction_map",
+        "camera_frame_set",
+        "cell_aperture_correction_map",
+        "cell_coadd",
+        "cell_psf",
+        "coadd_provenance",
+        "detector",
+        "difference_image",
+        "observation_summary_stats",
+        "psfex_psf",
+        "visit_image",
+    ]
 
 
 def test_dumped_schema_ids_match_declaring_class() -> None:
@@ -38,23 +53,21 @@ def test_dumped_schema_ids_match_declaring_class() -> None:
     class, not an inherited concrete schema (e.g. visit_image, which
     subclasses masked_image).
     """
-    for cls in available_schema_classes():
+    for cls in available_schema_classes(PACKAGE):
         schema = dump_schema(cls)
         expected = f"https://images.lsst.io/schemas/{cls.SCHEMA_NAME}-{cls.SCHEMA_VERSION}"
         assert schema["$id"] == expected, cls.SCHEMA_NAME
         assert schema["title"] == cls.SCHEMA_NAME
 
 
-_DEVELOPMENT_SCHEMAS = {
-    "color_image",
-}
+_DEVELOPMENT_SCHEMAS: set[str] = set()
 
 
 def test_development_schemas_are_unfrozen() -> None:
     """Verify exactly the intended schemas are development (unfrozen) and the
     rest are finalized (frozen).
     """
-    for cls in available_schema_classes():
+    for cls in available_schema_classes(PACKAGE):
         frozen = frozen_schema_path(REPO_SCHEMA_DIR, cls)
         if cls.SCHEMA_NAME in _DEVELOPMENT_SCHEMAS:
             assert is_development_version(cls.SCHEMA_VERSION), cls.SCHEMA_NAME
@@ -68,10 +81,11 @@ def test_committed_frozen_schemas_are_current() -> None:
     """Verify the git-committed frozen schema files match the models.
 
     A failure here means a serialization model changed; run
-    ``lsst-images-admin schemas write`` and commit the result.
+    ``tadpl-admin schemas write --package lsst.images`` and commit the
+    result.
     """
-    problems = check_frozen_schemas(REPO_SCHEMA_DIR)
+    problems = check_frozen_schemas(REPO_SCHEMA_DIR, package=PACKAGE)
     assert not problems, (
-        "Frozen schema files are stale; run 'lsst-images-admin schemas write' "
+        "Frozen schema files are stale; run 'tadpl-admin schemas write --package lsst.images' "
         "and commit the result: " + ", ".join(problems)
     )

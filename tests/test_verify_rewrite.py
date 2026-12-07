@@ -20,10 +20,11 @@ import astropy.units as u
 import numpy as np
 import pytest
 from click.testing import CliRunner
+from tadpl import YX, Background, BackgroundMap, Box
+from tadpl.cli._main import main
+from tadpl.fields import ChebyshevField
 
-from lsst.images import YX, Background, BackgroundMap, Box, DifferenceImage
-from lsst.images.cli._main import main
-from lsst.images.fields import ChebyshevField
+from lsst.images import DifferenceImage
 from lsst.images.tests import (
     DP2_COADD_DATA_ID,
     DP2_VISIT_DETECTOR_DATA_ID,

@@ -16,13 +16,12 @@ from typing import Any
 
 import numpy as np
 import pytest
+from tadpl import Box, Image
+from tadpl.psfs import GaussianPointSpreadFunction, PiffWrapper, PointSpreadFunction
+from tadpl.tests import RoundtripFits, RoundtripJson, RoundtripNdf
 
-from lsst.images import Box, Image
-from lsst.images.psfs import GaussianPointSpreadFunction, PiffWrapper, PointSpreadFunction, PSFExWrapper
+from lsst.images.psfs import PSFExWrapper
 from lsst.images.tests import (
-    RoundtripFits,
-    RoundtripJson,
-    RoundtripNdf,
     compare_psf_to_legacy,
     reset_afw_mask_planes,  # noqa: F401
 )

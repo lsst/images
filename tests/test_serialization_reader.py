@@ -16,20 +16,19 @@ import os
 from pathlib import Path
 
 import pytest
+from tadpl import fits as images_fits
+from tadpl import json as images_json
+from tadpl.fits import FitsInputArchive
+from tadpl.json import JsonInputArchive
+from tadpl.serialization import ArchiveTree, read_archive
+from tadpl.tests import current_fixture_path
 
 from lsst.images import VisitImage
-from lsst.images import fits as images_fits
-from lsst.images import json as images_json
-from lsst.images.fits import FitsInputArchive
-from lsst.images.json import JsonInputArchive
-from lsst.images.serialization import ArchiveTree, read_archive
-from lsst.images.tests import current_fixture_path
 
 try:
     import h5py  # noqa: F401
-
-    from lsst.images import ndf as images_ndf
-    from lsst.images.ndf import NdfInputArchive
+    from tadpl import ndf as images_ndf
+    from tadpl.ndf import NdfInputArchive
 
     HAVE_H5PY = True
 except ImportError:
@@ -138,7 +137,7 @@ def _check_components_and_read(path: Path | str) -> None:
     """Assert that serialization.open_archive() exposes components and a
     full read on ``path``.
     """
-    import lsst.images.serialization as ser
+    import tadpl.serialization as ser
 
     with ser.open_archive(path) as reader:
         assert reader.get_component("sky_projection") is not None
@@ -171,7 +170,7 @@ def test_reader_api_components_and_read_ndf(visit_image: VisitImage, tmp_path: P
 
 def test_reader_api_info(visit_image: VisitImage, tmp_path: Path) -> None:
     """Verify the Reader API exposes correct schema info for a FITS file."""
-    import lsst.images.serialization as ser
+    import tadpl.serialization as ser
 
     path = tmp_path / "v.fits"
     images_fits.write(visit_image, path)
@@ -183,7 +182,8 @@ def test_reader_api_info(visit_image: VisitImage, tmp_path: Path) -> None:
 
 def test_reader_api_cls_match(visit_image: VisitImage, tmp_path: Path) -> None:
     """Verify the Reader API accepts cls= when the type matches."""
-    import lsst.images.serialization as ser
+    import tadpl.serialization as ser
+
     from lsst.images import VisitImage
 
     path = tmp_path / "v.fits"
@@ -196,8 +196,8 @@ def test_reader_api_cls_mismatch_raises(visit_image: VisitImage, tmp_path: Path)
     """Verify the Reader API raises TypeError when cls= does not match the
     schema.
     """
-    import lsst.images.serialization as ser
-    from lsst.images import Mask
+    import tadpl.serialization as ser
+    from tadpl import Mask
 
     path = tmp_path / "v.fits"
     images_fits.write(visit_image, path)
@@ -210,8 +210,8 @@ def test_reader_api_unknown_component(visit_image: VisitImage, tmp_path: Path) -
     """Verify the Reader API raises InvalidComponentError for an unknown
     component name.
     """
-    import lsst.images.serialization as ser
-    from lsst.images.serialization import InvalidComponentError
+    import tadpl.serialization as ser
+    from tadpl.serialization import InvalidComponentError
 
     path = tmp_path / "v.fits"
     images_fits.write(visit_image, path)
@@ -222,7 +222,7 @@ def test_reader_api_unknown_component(visit_image: VisitImage, tmp_path: Path) -
 
 def test_reader_api_use_after_close_raises(visit_image: VisitImage, tmp_path: Path) -> None:
     """Verify the Reader API raises RuntimeError when used after closing."""
-    import lsst.images.serialization as ser
+    import tadpl.serialization as ser
 
     path = tmp_path / "v.fits"
     images_fits.write(visit_image, path)
@@ -236,7 +236,7 @@ def test_fits_open_reads_file_once(visit_image: VisitImage, tmp_path: Path) -> N
     """Verify serialization.open_archive() opens a FITS file exactly once
     regardless of component reads.
     """
-    import lsst.images.serialization as ser
+    import tadpl.serialization as ser
 
     path = tmp_path / "v.fits"
     images_fits.write(visit_image, path)

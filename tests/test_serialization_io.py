@@ -13,19 +13,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from tadpl.serialization import read_archive
+from tadpl.tests import current_fixture_path, iter_schema_fixtures
 
 from lsst.images import VisitImage
-from lsst.images.serialization import read_archive
-from lsst.images.tests import current_fixture_path, iter_schema_fixtures
 from lsst.utils.introspection import get_full_type_name
-
-try:
-    import piff  # noqa: F401  -- detect availability for piff_psf fixture skip
-
-    PIFF_AVAILABLE = True
-except ImportError:
-    PIFF_AVAILABLE = False
-
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 
@@ -37,34 +29,17 @@ FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 # keeps the table stable across version bumps.
 EXPECTED_TYPES: dict[tuple[str, str | None], str] = {
     ("aperture_correction_map", None): "dict",
-    ("background_map", None): "lsst.images.BackgroundMap",
     ("camera_frame_set", None): "lsst.images.cameras.CameraFrameSet",
     ("cell_aperture_correction_map", None): "dict",
     ("cell_coadd", "as_shipped"): "lsst.images.cells.CellCoadd",
     ("cell_coadd", "canonical"): "lsst.images.cells.CellCoadd",
     ("cell_coadd", "dp2"): "lsst.images.cells.CellCoadd",
     ("cell_psf", None): "lsst.images.cells.CellPointSpreadFunction",
-    ("chebyshev_field", None): "lsst.images.fields.ChebyshevField",
     ("coadd_provenance", None): "lsst.images.cells.CoaddProvenance",
-    ("color_image", None): "lsst.images.ColorImage",
     ("detector", None): "lsst.images.cameras.Detector",
     ("difference_image", "dp2"): "lsst.images.DifferenceImage",
     ("difference_image", "template_inputs"): "lsst.images.DifferenceImage",
-    ("gaussian_psf", None): "lsst.images.psfs.GaussianPointSpreadFunction",
-    ("image", None): "lsst.images.Image",
-    (
-        "image_basis_convolution_kernel",
-        None,
-    ): "lsst.images.convolution_kernels.ImageBasisConvolutionKernel",
-    ("mask", None): "lsst.images.Mask",
-    ("masked_image", None): "lsst.images.MaskedImage",
     ("observation_summary_stats", None): "lsst.images.ObservationSummaryStats",
-    ("piff_psf", None): "lsst.images.psfs.PiffWrapper",
-    ("product_field", None): "lsst.images.fields.ProductField",
-    ("sky_projection", None): "lsst.images.SkyProjection",
-    ("spline_field", None): "lsst.images.fields.SplineField",
-    ("sum_field", None): "lsst.images.fields.SumField",
-    ("transform", None): "lsst.images.Transform",
     ("visit_image", None): "lsst.images.VisitImage",
     ("visit_image", "dp1"): "lsst.images.VisitImage",
     ("visit_image", "dp2"): "lsst.images.VisitImage",
@@ -127,8 +102,6 @@ def test_expected_types_enumerates_every_committed_fixture_variant() -> None:
 def test_fixture_sweep(entry: tuple[str, str | None]) -> None:
     """Verify every schema fixture reads to its pinned Python type."""
     name, variant = entry
-    if name == "piff_psf" and not PIFF_AVAILABLE:
-        pytest.skip("piff not available")
     path = current_fixture_path(FIXTURE_DIR, name, variant=variant)
     assert path.exists(), f"{path} is a committed fixture and must not go missing"
     result = read_archive(path)

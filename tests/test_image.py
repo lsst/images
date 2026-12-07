@@ -16,12 +16,11 @@ import os
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tadpl import Box, DetectorFrame, Image
+from tadpl.tests import RoundtripFits, assert_images_equal
 
 import lsst.utils.tests
-from lsst.images import Box, DetectorFrame, Image
 from lsst.images.tests import (
-    RoundtripFits,
-    assert_images_equal,
     compare_image_to_legacy,
     reset_afw_mask_planes,  # noqa: F401
 )

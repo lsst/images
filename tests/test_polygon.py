@@ -12,10 +12,7 @@
 from __future__ import annotations
 
 import pytest
-
-from lsst.images import (
-    Polygon,
-)
+from tadpl import Polygon
 
 try:
     import lsst.afw.geom  # noqa: F401

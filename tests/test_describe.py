@@ -13,9 +13,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tadpl.serialization import read_archive
+from tadpl.tests import current_fixture_path
+
 from lsst.images._observation_summary_stats import ObservationSummaryStats
-from lsst.images.serialization import read_archive
-from lsst.images.tests import current_fixture_path
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 

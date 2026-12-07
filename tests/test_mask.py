@@ -17,25 +17,21 @@ from typing import Any
 
 import numpy as np
 import pytest
+from tadpl import Box, Mask, MaskPlane, MaskSchema
+from tadpl.tests import RoundtripFits, assert_masks_equal
 
 import lsst.utils.tests
 from lsst.images import (
-    Box,
-    Mask,
-    MaskPlane,
-    MaskSchema,
     get_legacy_difference_image_mask_planes,
     get_legacy_non_cell_coadd_mask_planes,
     get_legacy_optional_mask_planes,
     get_legacy_template_mask_planes,
     get_legacy_visit_image_mask_planes,
 )
-from lsst.images._mask import _guess_legacy_plane_map
-from lsst.images.tests import (  # noqa: F401
-    RoundtripFits,
-    assert_masks_equal,
+from lsst.images._legacy_methods._mask import _guess_legacy_plane_map
+from lsst.images.tests import (
     compare_mask_to_legacy,
-    reset_afw_mask_planes,
+    reset_afw_mask_planes,  # noqa: F401
 )
 
 try:

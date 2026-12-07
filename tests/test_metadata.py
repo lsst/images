@@ -15,10 +15,11 @@ from pathlib import Path
 
 import astropy.io.fits
 import numpy as np
+from tadpl import Image, Mask, MaskedImage, MaskPlane, MaskSchema
+from tadpl.fits import ExtensionKey, FitsOpaqueMetadata
 
-from lsst.images import Image, Mask, MaskedImage, MaskPlane, MaskSchema
-from lsst.images.fits import ExtensionKey, FitsOpaqueMetadata
-from lsst.images.tests import RoundtripFits, RoundtripNdf, reset_afw_mask_planes  # noqa: F401
+from lsst.images._legacy_methods._masked_image import fill_legacy_metadata
+from lsst.images.tests import reset_afw_mask_planes  # noqa: F401
 
 
 def test_extract_legacy_primary_header_strips_native_cards() -> None:
@@ -54,7 +55,7 @@ def test_legacy_readers_restore_native_metadata(
         metadata={"native_key": 7, "MixedCase": "yes"},
     )
     legacy_metadata = PropertyList()
-    masked_image._fill_legacy_metadata(legacy_metadata)
+    fill_legacy_metadata(masked_image, legacy_metadata)
     path = tmp_path / "legacy_masked_image.fits"
     masked_image.to_legacy().writeFits(str(path), metadata=legacy_metadata)
     with astropy.io.fits.open(path) as hdu_list:

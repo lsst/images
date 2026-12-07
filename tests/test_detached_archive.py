@@ -15,9 +15,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-
-from lsst.images import VisitImage, VisitImageSerializationModel
-from lsst.images.serialization import (
+from tadpl.serialization import (
     ArchiveAccessRequiredError,
     DetachedArchive,
     InvalidComponentError,
@@ -25,7 +23,9 @@ from lsst.images.serialization import (
     read_archive,
     write_archive,
 )
-from lsst.images.tests import current_fixture_path
+from tadpl.tests import current_fixture_path
+
+from lsst.images import VisitImage, VisitImageSerializationModel
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 

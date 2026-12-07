@@ -20,8 +20,7 @@ import astropy.units as u
 import numpy as np
 import pydantic
 import pytest
-
-from lsst.images import (
+from tadpl import (
     Box,
     DetectorFrame,
     FocalPlaneFrame,
@@ -30,18 +29,16 @@ from lsst.images import (
     Transform,
     TransformSerializationModel,
 )
-from lsst.images._transforms import _ast as astshim
+from tadpl._transforms import _ast as astshim
+from tadpl.fits import PointerModel
+from tadpl.serialization import ArchiveTree, InputArchive, JsonRef, OutputArchive
+from tadpl.tests import RoundtripFits, RoundtripJson, check_transform, make_random_sky_projection
+
 from lsst.images.cameras import CameraFrameSet, CameraFrameSetSerializationModel
-from lsst.images.fits import PointerModel
-from lsst.images.serialization import ArchiveTree, InputArchive, JsonRef, OutputArchive
 from lsst.images.tests import (
     DP2_VISIT_DETECTOR_DATA_ID,
-    RoundtripFits,
-    RoundtripJson,
-    check_transform,
     compare_sky_projection_to_legacy_wcs,
     legacy_points_to_xy_array,
-    make_random_sky_projection,
     reset_afw_mask_planes,  # noqa: F401
 )
 

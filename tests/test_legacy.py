@@ -13,9 +13,9 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from tadpl import Box, Image, Interval
+from tadpl.fits import FitsCompressionOptions
 
-from lsst.images import Box, Image, Interval
-from lsst.images.fits import FitsCompressionOptions
 from lsst.images.tests import reset_afw_mask_planes  # noqa: F401
 
 try:

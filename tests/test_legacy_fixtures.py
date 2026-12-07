@@ -30,11 +30,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from tadpl.serialization import ArchiveReadError, read_archive
+from tadpl.tests import current_fixture_path
 
 from lsst.images import VisitImage
 from lsst.images.cells import CellCoadd
-from lsst.images.serialization import ArchiveReadError, read_archive
-from lsst.images.tests import current_fixture_path
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 

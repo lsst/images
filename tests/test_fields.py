@@ -16,18 +16,12 @@ from typing import Any
 
 import numpy as np
 import pytest
+from tadpl import Box, Image
+from tadpl.fields import ChebyshevField, ProductField
+from tadpl.tests import RoundtripFits, assert_images_equal, assert_values_equal
 
-from lsst.images import Box, Image
-from lsst.images.fields import (
-    ChebyshevField,
-    ProductField,
-    field_from_legacy,
-    field_from_legacy_background,
-)
+from lsst.images.fields import field_from_legacy, field_from_legacy_background
 from lsst.images.tests import (
-    RoundtripFits,
-    assert_images_equal,
-    assert_values_equal,
     compare_field_to_legacy,
     reset_afw_mask_planes,  # noqa: F401
 )
