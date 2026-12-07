@@ -17,16 +17,8 @@ import math
 from typing import TYPE_CHECKING, Any, ClassVar, Self, final, get_origin
 
 import pydantic
-
-from lsst.images.describe import (
-    DescribableMixin,
-    DescribeOptions,
-    FieldRole,
-    Report,
-    ReportField,
-    ReportValueGroup,
-)
-from lsst.images.serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
+from tadpl.describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField, ReportValueGroup
+from tadpl.serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
 
 if TYPE_CHECKING:
     try:
@@ -64,6 +56,7 @@ class ObservationSummaryStats(ArchiveTree, DescribableMixin):
     """Various statistics obtained from a single observation."""
 
     SCHEMA_NAME: ClassVar[str] = "observation_summary_stats"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type]  # Assigned after class construction.

@@ -20,9 +20,11 @@ __all__ = (
 from typing import TYPE_CHECKING, Any, ClassVar, cast, final
 
 import pydantic
+from tadpl.fields import Field, FieldSerializationModel
+from tadpl.serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
 
-from .fields import Field, FieldSerializationModel, field_from_legacy
-from .serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
+from ._legacy_methods._dispatch import to_legacy
+from ._legacy_methods.fields._concrete import field_from_legacy
 
 if TYPE_CHECKING:
     try:
@@ -61,7 +63,7 @@ def aperture_corrections_to_legacy(aperture_corrections: ApertureCorrectionMap) 
         # Not all Field types have a to_legacy, but the ones we care about do;
         # if we're wrong about that, the AttributeError is probably the best
         # we can do.
-        result[name] = field.to_legacy()
+        result[name] = to_legacy(field)
     return result
 
 
@@ -77,6 +79,7 @@ class ApertureCorrectionMapSerializationModel(ArchiveTree):
     """
 
     SCHEMA_NAME: ClassVar[str] = "aperture_correction_map"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = dict

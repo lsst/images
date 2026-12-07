@@ -26,16 +26,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, final
 import astropy.units
 import numpy as np
 import pydantic
-
-from .._geom import Box
-from .._transforms import (
-    DetectorFrame,
-    FieldAngleFrame,
-    FocalPlaneFrame,
-    Transform,
-)
-from ..describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField
-from ..serialization import (
+from tadpl import Box, DetectorFrame, FieldAngleFrame, FocalPlaneFrame, Transform
+from tadpl.describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField
+from tadpl.serialization import (
     ArchiveReadError,
     ArchiveTree,
     InputArchive,
@@ -43,6 +36,9 @@ from ..serialization import (
     OutputArchive,
     Quantity,
 )
+
+from .._legacy_methods._geom import box_from_legacy, box_to_legacy
+from .._legacy_methods._transforms._transform import transform_to_legacy
 from ._amplifier import Amplifier
 from ._camera_frame_set import CameraFrameSet, CameraFrameSetSerializationModel
 
@@ -376,17 +372,17 @@ class Detector(DescribableMixin):
         # camera.
         camera_builder = Camera.Builder(self.name)
         fp_to_fa = self._frames[self._frames.focal_plane(), self._frames.field_angle()]
-        legacy_fp_to_fa = fp_to_fa.to_legacy()
+        legacy_fp_to_fa = transform_to_legacy(fp_to_fa)
         camera_builder.setFocalPlaneParity(np.linalg.det(legacy_fp_to_fa.getJacobian(Point2D(0.0, 0.0))) < 0)
         camera_builder.setTransformFromFocalPlaneTo(FIELD_ANGLE, legacy_fp_to_fa)
         detector_builder = camera_builder.add(self.name, self.id)
-        detector_builder.setBBox(self.bbox.to_legacy())
+        detector_builder.setBBox(box_to_legacy(self.bbox))
         detector_builder.setType(self.type.to_legacy())
         detector_builder.setSerial(self.serial)
         detector_builder.setPhysicalType(self.physical_type)
         detector_builder.setOrientation(self.orientation.to_legacy())
         detector_builder.setPixelSize(Extent2D(self.pixel_size, self.pixel_size))
-        detector_builder.setTransformFromPixelsTo(FOCAL_PLANE, self.to_focal_plane.to_legacy())
+        detector_builder.setTransformFromPixelsTo(FOCAL_PLANE, transform_to_legacy(self.to_focal_plane))
         for amp in self.amplifiers:
             try:
                 detector_builder.append(amp.to_legacy_builder(is_raw_assembled))
@@ -427,7 +423,7 @@ class Detector(DescribableMixin):
             name=legacy_detector.getName(),
             id=legacy_detector.getId(),
             type=DetectorType.from_legacy(legacy_detector.getType()),
-            bbox=Box.from_legacy(legacy_detector.getBBox()),
+            bbox=box_from_legacy(legacy_detector.getBBox()),
             serial=legacy_detector.getSerial(),
             orientation=Orientation.from_legacy(legacy_detector.getOrientation()),
             pixel_size=legacy_detector.getPixelSize().getX(),
@@ -446,6 +442,7 @@ class DetectorSerializationModel(ArchiveTree):
     """Serialization model for `Detector`."""
 
     SCHEMA_NAME: ClassVar[str] = "detector"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.1.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = Detector

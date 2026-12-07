@@ -12,30 +12,22 @@
 from __future__ import annotations
 
 __all__ = (
-    "Field",
-    "FieldSerializationModel",
     "field_from_legacy",
     "field_from_legacy_background",
     "field_from_legacy_photo_calib",
 )
 
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Any
 
 import astropy.units
-
 import numpy as np
+from tadpl import Bounds
+from tadpl.fields import ChebyshevField, Field
 
-import pydantic
-
-from .._geom import Bounds
-
-from ._chebyshev import ChebyshevField, ChebyshevFieldSerializationModel
-
-from ._product import ProductField, ProductFieldSerializationModel
-
-from ._spline import SplineField, SplineFieldSerializationModel
-
-from ._sum import SumField, SumFieldSerializationModel
+from ._chebyshev import chebyshev_field_from_legacy, chebyshev_field_from_legacy_background
+from ._product import product_field_from_legacy
+from ._spline import spline_field_from_legacy_background
+from ._sum import sum_field_from_legacy_background
 
 if TYPE_CHECKING:
     try:
@@ -48,6 +40,7 @@ if TYPE_CHECKING:
         type LegacyBackground = Any  # type: ignore[no-redef]
         type LegacyBackgroundList = Any  # type: ignore[no-redef]
         type LegacyPhotoCalib = Any  # type: ignore[no-redef]
+
 
 def field_from_legacy(
     legacy_bounded_field: LegacyBoundedField,
@@ -72,13 +65,14 @@ def field_from_legacy(
 
     match legacy_bounded_field:
         case ChebyshevBoundedField():
-            return ChebyshevField.from_legacy(legacy_bounded_field, unit=unit, bounds=bounds)
+            return chebyshev_field_from_legacy(legacy_bounded_field, unit=unit, bounds=bounds)
         case ProductBoundedField():
-            return ProductField.from_legacy(legacy_bounded_field, unit=unit, bounds=bounds)
+            return product_field_from_legacy(legacy_bounded_field, unit=unit, bounds=bounds)
         case _:
             raise NotImplementedError(
                 f"Conversion from {type(legacy_bounded_field).__name__} is not supported."
             )
+
 
 def field_from_legacy_background(
     legacy_background: LegacyBackground | LegacyBackgroundList,
@@ -102,13 +96,14 @@ def field_from_legacy_background(
     from lsst.afw.math import ApproximateControl, BackgroundList
 
     if isinstance(legacy_background, BackgroundList):
-        return SumField.from_legacy_background(legacy_background, bounds=bounds, unit=unit)
+        return sum_field_from_legacy_background(legacy_background, bounds=bounds, unit=unit)
 
     approx_control = legacy_background.getBackgroundControl().getApproximateControl()
     if approx_control.getStyle() == ApproximateControl.UNKNOWN:
-        return SplineField.from_legacy_background(legacy_background, bounds=bounds, unit=unit)
+        return spline_field_from_legacy_background(legacy_background, bounds=bounds, unit=unit)
     else:
-        return ChebyshevField.from_legacy_background(legacy_background, bounds=bounds, unit=unit)
+        return chebyshev_field_from_legacy_background(legacy_background, bounds=bounds, unit=unit)
+
 
 def field_from_legacy_photo_calib(
     legacy_photo_calib: LegacyPhotoCalib,

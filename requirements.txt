@@ -1,19 +1,11 @@
 astropy >= 7.2.1
 click >= 8
 fsspec
-h5py >= 3.10
 numpy >= 2.0
-packaging
 pydantic >= 2.12
 lsst-resources[https,s3] @ git+https://github.com/lsst/resources@main
 lsst-daf-butler @ git+https://github.com/lsst/daf_butler@main
 astro-metadata-translator @ git+https://github.com/lsst/astro_metadata_translator@main
-starlink-pyast >= 4.0.0
-scipy >= 1.13
-shapely >= 2.1
-rich
-# Optional test-environment deps: the [piff] extra, plus zstd stream
-# support on Python < 3.14 (compression.zstd is stdlib at 3.14+).
-piff >= 1.6
-galsim >= 2.7
-zstandard
+# The extras bring in what the tests need to read and write NDF files and
+# Piff PSFs.
+tadpl[ndf,piff] @ git+https://github.com/lsst/tadpl@main

@@ -18,12 +18,12 @@ from typing import Any, ClassVar
 
 import numpy as np
 import pydantic
+from tadpl import Bounds, Box, Image, serialization
+from tadpl._concrete_bounds import BoundsSerializationModel
+from tadpl.psfs import PointSpreadFunction
 
-from .. import serialization
-from .._concrete_bounds import BoundsSerializationModel
-from .._geom import Bounds, Box
-from .._image import Image
-from ._base import PointSpreadFunction
+from .._legacy_methods._geom import box_from_legacy
+from .._legacy_methods._image import image_from_legacy
 
 
 class LegacyPointSpreadFunction(PointSpreadFunction):
@@ -57,12 +57,12 @@ class LegacyPointSpreadFunction(PointSpreadFunction):
         biggest = Box2I()
         for y, x in self._bounds.bbox.boundary():
             biggest.include(self._impl.computeKernelBBox(Point2D(x, y)))
-        return Box.from_legacy(biggest)
+        return box_from_legacy(biggest)
 
     def compute_kernel_image(self, *, x: float, y: float) -> Image:
         from lsst.geom import Point2D
 
-        result = Image.from_legacy(self._impl.computeKernelImage(Point2D(x, y)))
+        result = image_from_legacy(self._impl.computeKernelImage(Point2D(x, y)))
         if result.bbox != self.kernel_bbox:
             # afw does not guarantee a consistent kernel_bbox, but we do now.
             padded = Image(0.0, bbox=self.kernel_bbox, dtype=np.float64)
@@ -73,12 +73,12 @@ class LegacyPointSpreadFunction(PointSpreadFunction):
     def compute_stellar_image(self, *, x: float, y: float) -> Image:
         from lsst.geom import Point2D
 
-        return Image.from_legacy(self._impl.computeImage(Point2D(x, y)))
+        return image_from_legacy(self._impl.computeImage(Point2D(x, y)))
 
     def compute_stellar_bbox(self, *, x: float, y: float) -> Box:
         from lsst.geom import Point2D
 
-        return Box.from_legacy(self._impl.computeImageBBox(Point2D(x, y)))
+        return box_from_legacy(self._impl.computeImageBBox(Point2D(x, y)))
 
     @property
     def legacy_psf(self) -> Any:
@@ -158,6 +158,7 @@ class PSFExSerializationModel(serialization.ArchiveTree):
     """Serialization model for PSFEx PSFs."""
 
     SCHEMA_NAME: ClassVar[str] = "psfex_psf"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = PSFExWrapper

@@ -12,9 +12,12 @@
 """The `PointSpreadFunction` interface represents a model of how the image of
 unresolved object is smeared out by some combination of atmosphere, optics,
 and detector.
+
+The interface and the implementations that do not need the LSST Science
+Pipelines are defined in `tadpl.psfs`.  This package holds the ones that do.
 """
 
-from ._base import *
 from ._legacy import *
-from ._piff import *
-from ._gaussian import *
+
+# The names of the tadpl module are part of the interface of this one.
+from tadpl.psfs import *

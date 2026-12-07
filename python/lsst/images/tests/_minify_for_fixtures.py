@@ -9,15 +9,16 @@
 # Use of this source code is governed by a 3-clause BSD-style
 # license that can be found in the LICENSE file.
 
-"""Minify a real on-disk archive into a small JSON test fixture.
+"""Cut objects read from real files down to the size of a test fixture.
 
-Reads a FITS or NDF file via the appropriate input archive, takes a
-small subset of the in-memory object, and writes JSON via
-``JsonOutputArchive``. Used to populate the ``dp1`` / ``dp2`` fixture
-variants under ``tests/data/schemas/`` with derived-from-real test data
-that exercises the full read path.  The ``cell_coadd`` ``as_shipped``
-fixture was also written by this helper, but it preserves the bytes of a
-shipped file and is never regenerated.
+`tadpl.tests.minify` reads a FITS or NDF file, hands the object to the
+function registered for its schema in the ``tadpl.minifiers`` entry point
+group, and writes the result as JSON.  This module holds the functions for
+the types defined in this package, which are used to populate the ``dp1`` /
+``dp2`` fixture variants under ``tests/data/schemas/`` with derived-from-real
+test data that exercises the full read path.  The ``cell_coadd``
+``as_shipped`` fixture was also written this way, but it preserves the bytes
+of a shipped file and is never regenerated.
 
 Per top-level type the subset rule is:
 
@@ -58,12 +59,12 @@ Per top-level type the subset rule is:
 Run interactively; the input must be a native ``lsst.images`` archive, so
 legacy files under ``$TESTDATA_IMAGES_DIR`` are must be converted first::
 
-    lsst-images-admin convert \
+    tadpl-admin convert \
         "$TESTDATA_IMAGES_DIR/dp2/legacy/deep_coadd_cell_predetection.fits" \
         native_cell_coadd.fits --type cell_coadd \
         --skymap "$TESTDATA_IMAGES_DIR/dp2/legacy/skyMap.pickle"
     python -c "
-    from lsst.images.tests._minify_for_fixtures import minify
+    from tadpl.tests._minify_for_fixtures import minify
     schemas = 'tests/data/schemas'
     minify(
         'native_cell_coadd.fits',
@@ -73,7 +74,7 @@ legacy files under ``$TESTDATA_IMAGES_DIR`` are must be converted first::
     minify('dp2.fits', f'{schemas}/visit_image/visit_image-1.0.0.dev-dp2.json')
     "
 
-Fixtures must then be put in canonical form.  ``lsst-images-admin fixtures
+Fixtures must then be put in canonical form.  ``tadpl-admin fixtures
 refresh`` does that for a fixture at a development version, but refuses to
 rewrite one at a finalized version such as ``cell_coadd`` 1.0.0, which has
 to be canonicalized directly::
@@ -88,45 +89,28 @@ to be canonicalized directly::
             fixture.path.write_text(canonical_fixture_text(read_fixture_tree(fixture)))
     "
 
-The helper is invoked manually by developers when they have a real
-on-disk file to derive from; it is not exercised by CI.
+The functions are run manually by developers when they have a real on-disk
+file to derive from; they are not exercised by CI.
 """
 
 from __future__ import annotations
 
-__all__ = ("minify",)
+__all__ = ()
 
-import os
 
-from collections.abc import Callable
-
-from typing import Any, cast
+from typing import cast
 
 import numpy as np
+from tadpl import YX, Box, Image, Mask, SkyProjection, TractFrame, Transform
+from tadpl._transforms._ast import PolyMap
+from tadpl.cells import CellGrid, CellGridBounds, CellIJ
+from tadpl.convolution_kernels import ImageBasisConvolutionKernel
+from tadpl.psfs import PiffWrapper
+from tadpl.tests import make_random_sky_projection
 
 from .. import DifferenceImage, VisitImage
-
-from .._cell_grid import CellGrid, CellGridBounds, CellIJ, PatchDefinition
-
-from .._geom import YX, Box
-
-from .._image import Image
-
-from .._mask import Mask
-
-from .._transforms import SkyProjection, TractFrame, Transform
-
-from .._transforms._ast import PolyMap
-
 from ..cells import CellCoadd, CellField, CellPointSpreadFunction, CoaddProvenance
-
-from ..convolution_kernels import ImageBasisConvolutionKernel
-
-from ..psfs import PiffWrapper
-
-from ..serialization import read_archive
-
-from ._creation import make_random_sky_projection
+from ..cells._patch_definition import PatchDefinition
 
 # Default morph parameters for CellCoadd.  ``CELL_SIZE`` should divide the
 # native cell size evenly; ``KERNEL_SIZE`` must be odd.  ``MAX_INPUTS`` caps
@@ -163,6 +147,7 @@ _PSF_INTERP_ORDER = 0
 # pixel->sky mapping with an affine one.  Over a fixture's tiny box the real
 # mapping is linear well below this, so the fit always succeeds.
 _PROJECTION_LINEAR_APPROX_TOL = 1e-8
+
 
 def _subset_visit_image[T: VisitImage](
     visit_like_image: T,
@@ -230,6 +215,7 @@ def _subset_visit_image[T: VisitImage](
         metadata=subset._metadata,
     )
 
+
 def _linear_approx_projection(sky_projection: SkyProjection, bbox: Box, *, tol: float) -> SkyProjection:
     """Return a copy of ``sky_projection`` whose pixel->sky mapping is replaced
     by its best linear (affine) approximation over ``bbox``.
@@ -278,6 +264,7 @@ def _linear_approx_projection(sky_projection: SkyProjection, bbox: Box, *, tol: 
     )
     return SkyProjection(affine)
 
+
 def _affine_polymap_coeffs(matrix: np.ndarray, offset: np.ndarray) -> np.ndarray:
     """Build AST ``PolyMap`` coefficients for ``out = matrix @ in + offset``.
 
@@ -293,6 +280,7 @@ def _affine_polymap_coeffs(matrix: np.ndarray, offset: np.ndarray) -> np.ndarray
             powers = [1 if k == j else 0 for k in range(n)]
             coeffs.append([float(matrix[i][j]), i + 1, *powers])
     return np.array(coeffs, dtype=float)
+
 
 def _simplify_piff_psf(psf: PiffWrapper, *, order: int) -> None:
     """Truncate a Piff PSF's field interpolation to ``order``, in place.
@@ -333,6 +321,7 @@ def _simplify_piff_psf(psf: PiffWrapper, *, order: int) -> None:
     truncated.q = np.ascontiguousarray(interp.q[:, [column_of[term] for term in new_terms]])
     psf.piff_psf.interp = truncated
 
+
 def _subset_difference_image(
     difference_image: DifferenceImage,
     *,
@@ -366,6 +355,7 @@ def _subset_difference_image(
     result.templates = difference_image.templates[:2] if difference_image.templates is not None else None
     return result
 
+
 def _subset_difference_kernel(
     kernel: ImageBasisConvolutionKernel,
     *,
@@ -380,6 +370,7 @@ def _subset_difference_kernel(
         kernel.basis[:n_basis_images, *slices],
         kernel.spatial[:n_basis_images],
     )
+
 
 def _subset_cell_coadd(
     cell_coadd: CellCoadd,
@@ -512,6 +503,7 @@ def _subset_cell_coadd(
         aperture_corrections=aperture_corrections,
     )
 
+
 def _trim_provenance(provenance: CoaddProvenance, *, max_inputs: int) -> CoaddProvenance:
     """Cap the provenance ``inputs`` table to ``max_inputs`` rows and drop any
     contributions that reference the removed inputs.
@@ -535,6 +527,7 @@ def _trim_provenance(provenance: CoaddProvenance, *, max_inputs: int) -> CoaddPr
         dtype=bool,
     )
     return CoaddProvenance(inputs=kept_inputs, contributions=contributions[mask])
+
 
 def _choose_block_bbox(cell_coadd: CellCoadd) -> Box:
     """Return the pixel bbox of a (up to) 2x2 block of cells to keep.
@@ -563,6 +556,7 @@ def _choose_block_bbox(cell_coadd: CellCoadd) -> Box:
     lo = grid.bbox_of(CellIJ(i=i0, j=j0))
     hi = grid.bbox_of(CellIJ(i=i0 + span_i - 1, j=j0 + span_j - 1))
     return Box.factory[lo.y.start : hi.y.stop, lo.x.start : hi.x.stop]
+
 
 def _scale_box_to_grid(box: Box, grid: CellGrid, cell_size: int) -> Box:
     """Map a grid-aligned box onto a grid with ``cell_size`` pixels per cell,

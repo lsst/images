@@ -8,8 +8,12 @@
 #
 # Use of this source code is governed by a 3-clause BSD-style
 # license that can be found in the LICENSE file.
+
 from __future__ import annotations
 
-__all__ = ("main",)
+__all__ = ("get_commands", "main")
 
-from ._main import main
+from ._commands import get_commands
+
+# The command group is the one that tadpl defines.
+from tadpl.cli import main

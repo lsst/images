@@ -11,12 +11,12 @@
 
 """Fields are 2-d parametric functions used to represent some property of an
 image, like a background model or a spatially-varying aperture correction.
+
+The field types themselves are defined in `tadpl.fields`.  This package holds
+the functions that make a field from an `lsst.afw` object.
 """
 
-from ._base import *
-from ._chebyshev import *
-from ._spline import *
-from ._product import *
-from ._sum import *
-from ._concrete import *
-from ._photometric_scaling import *
+from .._legacy_methods.fields._concrete import *
+
+# The names of the tadpl module are part of the interface of this one.
+from tadpl.fields import *

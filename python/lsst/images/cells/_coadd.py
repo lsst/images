@@ -23,35 +23,52 @@ import astropy.units
 import astropy.wcs
 import numpy as np
 import pydantic
-
-from .._backgrounds import BackgroundMap, BackgroundMapSerializationModel
-from .._cell_grid import CellGrid, CellGridBounds, PatchDefinition
-from .._geom import YX, Box
-from .._image import Image, ImageSerializationModel
-from .._mask import (
+from tadpl import (
+    YX,
+    BackgroundMap,
+    BackgroundMapSerializationModel,
+    Box,
+    Image,
+    ImageSerializationModel,
     Mask,
+    MaskedImage,
+    MaskedImageSerializationModel,
     MaskPlane,
     MaskSchema,
     MaskSerializationModel,
-    get_legacy_deep_coadd_mask_planes,
-    get_legacy_non_cell_coadd_mask_planes,
+    SkyProjection,
+    SkyProjectionSerializationModel,
+    TractFrame,
 )
-from .._masked_image import MaskedImage, MaskedImageSerializationModel
-from .._transforms import SkyProjection, SkyProjectionSerializationModel, TractFrame
-from ..describe import DescribeOptions, FieldRole, Report, ReportField
-from ..fields import BaseField, field_from_legacy_photo_calib
-from ..serialization import (
+from tadpl.cells import CellGrid, CellGridBounds
+from tadpl.describe import DescribeOptions, FieldRole, Report, ReportField
+from tadpl.serialization import (
     ArrayReferenceModel,
     InlineArrayModel,
     InputArchive,
     InvalidParameterError,
     OutputArchive,
 )
+
+from .._legacy_methods._cell_grid import cell_grid_from_legacy, cell_grid_to_legacy, cell_ij_to_legacy
+from .._legacy_methods._geom import box_from_legacy, box_to_legacy, to_legacy_int_extent
+from .._legacy_methods._image import image_from_legacy, image_to_legacy
+from .._legacy_methods._mask import (
+    get_legacy_deep_coadd_mask_planes,
+    get_legacy_non_cell_coadd_mask_planes,
+    mask_from_legacy,
+    mask_to_legacy,
+)
+from .._legacy_methods._masked_image import fill_legacy_metadata, masked_image_to_legacy
+from .._legacy_methods._transforms._sky_projection import sky_projection_from_legacy, sky_projection_to_legacy
+from .._legacy_methods.fields._base import make_legacy_photo_calib
+from .._legacy_methods.fields._concrete import field_from_legacy_photo_calib
 from ._aperture_corrections import (
     CellApertureCorrectionMapSerializationModel,
     CellField,
     approximate_aperture_corrections_from_legacy,
 )
+from ._patch_definition import PatchDefinition
 from ._provenance import CoaddProvenance, CoaddProvenanceSerializationModel
 from ._psf import CellPointSpreadFunction, CellPointSpreadFunctionSerializationModel
 
@@ -518,11 +535,11 @@ class CellCoadd(MaskedImage):
             for single_cell in legacy.cells.values():
                 legacy_bbox.include(single_cell.inner.bbox)
         else:
-            legacy_bbox = bbox.to_legacy()
+            legacy_bbox = box_to_legacy(bbox)
         legacy_stitched = legacy.stitch(legacy_bbox)
         unit = astropy.units.Unit(legacy.units.value)
-        tract_bbox = Box.from_legacy(tract_info.getBBox())
-        sky_projection = SkyProjection.from_legacy(
+        tract_bbox = box_from_legacy(tract_info.getBBox())
+        sky_projection = sky_projection_from_legacy(
             legacy.wcs,
             TractFrame(
                 skymap=legacy.identifiers.skymap,
@@ -532,14 +549,14 @@ class CellCoadd(MaskedImage):
             pixel_bounds=tract_bbox,
         )
         band = legacy.identifiers.band
-        image = Image.from_legacy(legacy_stitched.image, unit=unit)
-        mask = Mask.from_legacy(legacy_stitched.mask, plane_map=plane_map)
-        variance = Image.from_legacy(legacy_stitched.variance, unit=unit**2)
+        image = image_from_legacy(legacy_stitched.image, unit=unit)
+        mask = mask_from_legacy(legacy_stitched.mask, plane_map=plane_map)
+        variance = image_from_legacy(legacy_stitched.variance, unit=unit**2)
         noise_realizations = [
-            Image.from_legacy(noise_image) for noise_image in legacy_stitched.noise_realizations
+            image_from_legacy(noise_image) for noise_image in legacy_stitched.noise_realizations
         ]
         mask_fractions = (
-            {"rejected": Image.from_legacy(legacy_stitched.mask_fractions)}
+            {"rejected": image_from_legacy(legacy_stitched.mask_fractions)}
             if legacy_stitched.mask_fractions is not None
             else {}
         )
@@ -552,8 +569,8 @@ class CellCoadd(MaskedImage):
         patch = PatchDefinition(
             id=patch_info.getSequentialIndex(),
             index=YX(y=legacy.identifiers.patch.y, x=legacy.identifiers.patch.x),
-            inner_bbox=Box.from_legacy(patch_info.getInnerBBox()),
-            cells=CellGrid.from_legacy(legacy.grid),
+            inner_bbox=box_from_legacy(patch_info.getInnerBBox()),
+            cells=cell_grid_from_legacy(legacy.grid),
         )
         provenance = CoaddProvenance.from_legacy(legacy)
         return CellCoadd(
@@ -601,11 +618,11 @@ class CellCoadd(MaskedImage):
             plane_map = get_legacy_deep_coadd_mask_planes()
         if self.unit != astropy.units.nJy:
             raise ValueError("CellCoadd.to_legacy requires nJy pixel units.")
-        legacy_grid = self.grid.to_legacy()
+        legacy_grid = cell_grid_to_legacy(self.grid)
         visit_polygons = self.provenance.to_legacy_polygon_map()
         legacy_common = LegacyCommonComponents(
             units=LegacyCoaddUnits.nJy,
-            wcs=self.sky_projection.to_legacy(),
+            wcs=sky_projection_to_legacy(self.sky_projection),
             band=self.band,
             identifiers=LegacyPatchIdentifiers(
                 self.skymap,
@@ -626,16 +643,18 @@ class CellCoadd(MaskedImage):
                 )
             # Legacy type only has room for one mask_fractions plane.
             legacy_mask_fractions = (
-                next(iter(self.mask_fractions.values()))[cell_bbox].to_legacy(copy=copy)
+                image_to_legacy(next(iter(self.mask_fractions.values()))[cell_bbox], copy=copy)
                 if self.mask_fractions
                 else None
             )
             legacy_planes = LegacyOwnedImagePlanes(
-                image=self.image[cell_bbox].to_legacy(copy=copy),
-                mask=self.mask[cell_bbox].to_legacy(plane_map),
-                variance=self.variance[cell_bbox].to_legacy(copy=copy),
+                image=image_to_legacy(self.image[cell_bbox], copy=copy),
+                mask=mask_to_legacy(self.mask[cell_bbox], plane_map),
+                variance=image_to_legacy(self.variance[cell_bbox], copy=copy),
                 mask_fractions=legacy_mask_fractions,
-                noise_realizations=[n[cell_bbox].to_legacy(copy=copy) for n in self.noise_realizations],
+                noise_realizations=[
+                    image_to_legacy(n[cell_bbox], copy=copy) for n in self.noise_realizations
+                ],
             )
             legacy_aperture_correction_map = frozendict(
                 {
@@ -648,16 +667,16 @@ class CellCoadd(MaskedImage):
             cells.append(
                 LegacySingleCellCoadd(
                     legacy_planes,
-                    psf=self.psf[cell_index].to_legacy(copy=copy),
-                    inner_bbox=cell_bbox.to_legacy(),
+                    psf=image_to_legacy(self.psf[cell_index], copy=copy),
+                    inner_bbox=box_to_legacy(cell_bbox),
                     common=legacy_common,
-                    inputs=legacy_inputs[cell_index.to_legacy()],
+                    inputs=legacy_inputs[cell_ij_to_legacy(cell_index)],
                     identifiers=LegacyCellIdentifiers(
                         self.skymap,
                         self.tract,
                         legacy_common.identifiers.patch,
                         band=self.band,
-                        cell=cell_index.to_legacy(),
+                        cell=cell_ij_to_legacy(cell_index),
                     ),
                     aperture_correction_map=legacy_aperture_correction_map,
                 )
@@ -665,10 +684,10 @@ class CellCoadd(MaskedImage):
         return LegacyMultipleCellCoadd(
             cells,
             legacy_grid,
-            outer_cell_size=self.grid.cell_shape.to_legacy_int_extent(),
-            psf_image_size=self.psf.kernel_bbox.shape.to_legacy_int_extent(),
+            outer_cell_size=to_legacy_int_extent(self.grid.cell_shape),
+            psf_image_size=to_legacy_int_extent(self.psf.kernel_bbox.shape),
             common=legacy_common,
-            inner_bbox=self.bbox.to_legacy(),
+            inner_bbox=box_to_legacy(self.bbox),
         )
 
     @staticmethod
@@ -722,8 +741,8 @@ class CellCoadd(MaskedImage):
             band = legacy_md.get("LSST BUTLER DATAID BAND")
             if band is None:
                 raise ValueError("No band name provided and no band name found in header.")
-        tract_bbox = Box.from_legacy(tract_info.getBBox())
-        sky_projection = SkyProjection.from_legacy(
+        tract_bbox = box_from_legacy(tract_info.getBBox())
+        sky_projection = sky_projection_from_legacy(
             legacy.wcs,
             TractFrame(
                 skymap=skymap,
@@ -732,18 +751,18 @@ class CellCoadd(MaskedImage):
             ),
             pixel_bounds=tract_bbox,
         )
-        image = Image.from_legacy(legacy.image, unit=astropy.units.nJy)
+        image = image_from_legacy(legacy.image, unit=astropy.units.nJy)
         if (legacy_photo_calib := legacy.getPhotoCalib()) is not None and (
             field_from_legacy_photo_calib(legacy_photo_calib, image.bbox) is not None
         ):
             raise ValueError(
                 "Legacy coadd pixels must already be calibrated to nJy (an identity PhotoCalib)."
             )
-        mask = Mask.from_legacy(legacy.mask, plane_map=plane_map)
-        variance = Image.from_legacy(legacy.variance, unit=astropy.units.nJy**2)
+        mask = mask_from_legacy(legacy.mask, plane_map=plane_map)
+        variance = image_from_legacy(legacy.variance, unit=astropy.units.nJy**2)
         patch_definition = PatchDefinition.from_legacy_patch_info(tract_info[patch])
         psf_bounds = CellGridBounds(grid=patch_definition.cells, bbox=patch_definition.cells.bbox)[
-            Box.from_legacy(legacy.getBBox())
+            box_from_legacy(legacy.getBBox())
         ]
         psf = CellPointSpreadFunction.approximate_from_legacy(legacy.psf, psf_bounds)
         aperture_corrections = approximate_aperture_corrections_from_legacy(
@@ -806,17 +825,17 @@ class CellCoadd(MaskedImage):
 
         if plane_map is None:
             plane_map = get_legacy_deep_coadd_mask_planes()
-        legacy_masked_image = super().to_legacy(copy=copy, plane_map=plane_map)
+        legacy_masked_image = masked_image_to_legacy(self, copy=copy, plane_map=plane_map)
         result = LegacyExposure(legacy_masked_image, dtype=self.image.array.dtype)
         result_info = result.info
-        result_info.setWcs(self.sky_projection.to_legacy())
+        result_info.setWcs(sky_projection_to_legacy(self.sky_projection))
         result_info.setPsf(self.psf.to_legacy())
         result_info.setFilter(LegacyFilterLabel.fromBand(self.band))
-        result_info.setPhotoCalib(BaseField.make_legacy_photo_calib(self.unit))
+        result_info.setPhotoCalib(make_legacy_photo_calib(self.unit))
         # We don't do setCoaddInputs because that data structure can't really
         # represent cell-coadd provenance accurately, and it's not clear
         # anything would use it.
-        self._fill_legacy_metadata(result_info.getMetadata())
+        fill_legacy_metadata(self, result_info.getMetadata())
         # We can't do setApCorrMap because the legacy
         # StitchedApertureCorrection is not a real C++ BoundedField, just a
         # Python duck-alike.
@@ -827,6 +846,7 @@ class CellCoaddSerializationModel[P: pydantic.BaseModel](MaskedImageSerializatio
     """A Pydantic model used to represent a serialized `CellCoadd`."""
 
     SCHEMA_NAME: ClassVar[str] = "cell_coadd"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = CellCoadd

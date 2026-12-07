@@ -11,27 +11,13 @@
 
 from __future__ import annotations
 
-__all__ = ("SumField", "SumFieldSerializationModel")
+__all__ = ("sum_field_from_legacy_background",)
 
-from collections.abc import Iterable
-
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, final
+from typing import TYPE_CHECKING, Any
 
 import astropy.units
-
-import numpy as np
-
-import pydantic
-
-from .._geom import Bounds, Box
-
-from .._image import Image
-
-from ..describe import DescribeOptions, FieldRole, Report, ReportField
-
-from ..serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
-
-from ._base import BaseField
+from tadpl import Bounds
+from tadpl.fields import SumField
 
 if TYPE_CHECKING:
     try:
@@ -39,32 +25,27 @@ if TYPE_CHECKING:
     except ImportError:
         type LegacyBackgroundList = Any  # type: ignore[no-redef]
 
-    from ._concrete import Field, FieldSerializationModel
 
-@final
-class SumField(BaseField):
+def sum_field_from_legacy_background(
+    legacy_background: LegacyBackgroundList,
+    bounds: Bounds | None = None,
+    unit: astropy.units.UnitBase | None = None,
+) -> SumField:
+    """Convert from a legacy `lsst.afw.math.BackgroundList` instance.
 
-    @staticmethod
-    def from_legacy_background(
-        legacy_background: LegacyBackgroundList,
-        bounds: Bounds | None = None,
-        unit: astropy.units.UnitBase | None = None,
-    ) -> SumField:
-        """Convert from a legacy `lsst.afw.math.BackgroundList` instance.
+    Parameters
+    ----------
+    legacy_background
+        Legacy background object to convert.
+    bounds
+        The bounds of the returned field, if they should be different from
+        the bounding box of ``legacy_background``.
+    unit
+        The units of the returned field (`lsst.afw.math.BackgroundList`
+        objects do not know their units).
+    """
+    from ._concrete import field_from_legacy_background
 
-        Parameters
-        ----------
-        legacy_background
-            Legacy background object to convert.
-        bounds
-            The bounds of the returned field, if they should be different from
-            the bounding box of ``legacy_background``.
-        unit
-            The units of the returned field (`lsst.afw.math.BackgroundList`
-            objects do not know their units).
-        """
-        from ._concrete import field_from_legacy_background
-
-        return SumField(
-            [field_from_legacy_background(b, bounds=bounds, unit=unit) for b, *_ in legacy_background]
-        )
+    return SumField(
+        [field_from_legacy_background(b, bounds=bounds, unit=unit) for b, *_ in legacy_background]
+    )

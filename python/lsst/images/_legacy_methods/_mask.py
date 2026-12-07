@@ -12,317 +12,313 @@
 from __future__ import annotations
 
 __all__ = (
-    "Mask",
-    "MaskPlane",
-    "MaskPlaneBit",
-    "MaskSchema",
-    "MaskSerializationModel",
     "get_legacy_deep_coadd_mask_planes",
     "get_legacy_difference_image_mask_planes",
     "get_legacy_non_cell_coadd_mask_planes",
     "get_legacy_optional_mask_planes",
     "get_legacy_template_mask_planes",
     "get_legacy_visit_image_mask_planes",
+    "mask_from_legacy",
+    "mask_from_legacy_array",
+    "mask_plane_read_legacy",
+    "mask_read_legacy",
+    "mask_read_legacy_hdu",
+    "mask_to_legacy",
 )
 
-import dataclasses
-
-import math
-
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence, Set
-
-from types import EllipsisType
-
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from collections.abc import Mapping
+from typing import Any
 
 import astropy.io.fits
-
 import astropy.wcs
-
 import numpy as np
-
-import numpy.typing as npt
-
-import pydantic
+from tadpl import YX, Frame, Mask, MaskPlane, MaskSchema, SkyProjection, fits
 
 from lsst.resources import ResourcePath, ResourcePathExpression
 
-from . import fits
+from ._geom import box_to_legacy
+from .fits._common import extract_legacy_primary_header
 
-from ._generalized_image import GeneralizedImage
 
-from ._geom import YX, Box, NoOverlapError
+def mask_plane_read_legacy(header: astropy.io.fits.Header, *, strip: bool = True) -> dict[str, int]:
+    """Read mask plane descriptions written by
+    `lsst.afw.image.Mask.writeFits`.
 
-from ._transforms import Frame, SkyProjection, SkyProjectionSerializationModel
+    Parameters
+    ----------
+    header
+        FITS header.
+    strip
+        If `True` (default), delete the ``MP_`` cards from the header after
+        reading them, as appropriate when the mask is being reinterpreted
+        for new code only.  If `False`, leave them in place so they can be
+        propagated for backwards compatibility (re-indexed to the new
+        schema by the caller).
 
-from .describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField, ReportTable
+    Returns
+    -------
+    `dict` [`str`, `int`]
+        A dictionary mapping mask plane name to integer bit index.
+    """
+    result: dict[str, int] = {}
+    for card in list(header.cards):
+        if card.keyword.startswith("MP_"):
+            result[card.keyword.removeprefix("MP_")] = card.value
+            if strip:
+                del header[card.keyword]
+    return result
 
-from .serialization import (
-    ArchiveReadError,
-    ArchiveTree,
-    ArrayReferenceModel,
-    InlineArrayModel,
-    InputArchive,
-    IntegerType,
-    InvalidParameterError,
-    MetadataValue,
-    NumberType,
-    OutputArchive,
-    is_integer,
-    no_header_updates,
-)
 
-from .utils import is_none
+def mask_from_legacy(
+    legacy: Any,
+    plane_map: Mapping[str, MaskPlane] | None = None,
+    *,
+    sky_projection: SkyProjection[Any] | None = None,
+) -> Mask:
+    """Convert from an `lsst.afw.image.Mask` instance.
 
-if TYPE_CHECKING:
-    try:
-        from lsst.afw.image import Mask as LegacyMask
-    except ImportError:
-        type LegacyMask = Any  # type: ignore[no-redef]
+    Parameters
+    ----------
+    legacy
+        An `lsst.afw.image.Mask` instance.  This will not share pixel
+        data with the new object.
+    plane_map
+        A mapping from legacy mask plane name to the new plane name and
+        description.  If not provided, the right legacy mask plane will be
+        guessed, but this can depend on which mask planes the legacy
+        mask actually has set.  Planes from
+        `get_legacy_optional_mask_planes` are added when the legacy mask
+        defines them and has pixels set in them.
+    sky_projection
+        Projection from pixels to sky.
 
-@dataclasses.dataclass(frozen=True)
-class MaskPlane:
+    Returns
+    -------
+    `Mask`
+        Converted mask.
+    """
+    return mask_from_legacy_array(
+        legacy.array,
+        legacy.getMaskPlaneDict(),
+        yx0=YX(y=legacy.getY0(), x=legacy.getX0()),
+        plane_map=plane_map,
+        sky_projection=sky_projection,
+    )
 
-    @classmethod
-    def read_legacy(cls, header: astropy.io.fits.Header, *, strip: bool = True) -> dict[str, int]:
-        """Read mask plane descriptions written by
-        `lsst.afw.image.Mask.writeFits`.
 
-        Parameters
-        ----------
-        header
-            FITS header.
-        strip
-            If `True` (default), delete the ``MP_`` cards from the header after
-            reading them, as appropriate when the mask is being reinterpreted
-            for new code only.  If `False`, leave them in place so they can be
-            propagated for backwards compatibility (re-indexed to the new
-            schema by the caller).
+def mask_to_legacy(
+    self: Mask, plane_map: Mapping[str, MaskPlane] | None = None
+) -> Any:  # numpydoc ignore=PR01
+    """Convert to an `lsst.afw.image.Mask` instance.
 
-        Returns
-        -------
-        `dict` [`str`, `int`]
-            A dictionary mapping mask plane name to integer bit index.
-        """
-        result: dict[str, int] = {}
-        for card in list(header.cards):
-            if card.keyword.startswith("MP_"):
-                result[card.keyword.removeprefix("MP_")] = card.value
-                if strip:
-                    del header[card.keyword]
-        return result
+    The pixel data will not be shared between the two objects.
 
-class Mask(GeneralizedImage):
+    Parameters
+    ----------
+    plane_map
+        A mapping from legacy mask plane name to the new plane name and
+        description.  Schema planes the map does not name are written
+        under their own names.  If not provided, every schema plane is
+        written under its own name.
 
-    @staticmethod
-    def from_legacy(
-        legacy: Any,
-        plane_map: Mapping[str, MaskPlane] | None = None,
-        *,
-        sky_projection: SkyProjection[Any] | None = None,
-    ) -> Mask:
-        """Convert from an `lsst.afw.image.Mask` instance.
+    Returns
+    -------
+    `lsst.afw.image.Mask`
+        Converted mask.
+    """
+    import lsst.afw.image
+    import lsst.geom
 
-        Parameters
-        ----------
-        legacy
-            An `lsst.afw.image.Mask` instance.  This will not share pixel
-            data with the new object.
-        plane_map
-            A mapping from legacy mask plane name to the new plane name and
-            description.  If not provided, the right legacy mask plane will be
-            guessed, but this can depend on which mask planes the legacy
-            mask actually has set.  Planes from
-            `get_legacy_optional_mask_planes` are added when the legacy mask
-            defines them and has pixels set in them.
-        sky_projection
-            Projection from pixels to sky.
+    result = lsst.afw.image.Mask(box_to_legacy(self.bbox))
+    if plane_map is None:
+        plane_map = {plane.name: plane for plane in self.schema if plane is not None}
 
-        Returns
-        -------
-        `Mask`
-            Converted mask.
-        """
-        return Mask._from_legacy_array(
-            legacy.array,
-            legacy.getMaskPlaneDict(),
-            yx0=YX(y=legacy.getY0(), x=legacy.getX0()),
-            plane_map=plane_map,
-            sky_projection=sky_projection,
-        )
+    # Add a legacy plane to ``result`` and return its bitmask.
+    def add_legacy_plane(old_name: str) -> int:
+        return _legacy_bitmask(result.addMaskPlane(old_name))
 
-    def to_legacy(self, plane_map: Mapping[str, MaskPlane] | None = None) -> Any:
-        """Convert to an `lsst.afw.image.Mask` instance.
+    written: set[str] = set()
+    for old_name, new_plane in plane_map.items():
+        old_bitmask = add_legacy_plane(old_name)
+        if new_plane in self.schema:
+            result.array[self.get(new_plane.name)] |= old_bitmask
+            written.add(new_plane.name)
+    # Write schema planes the map does not name under their own names.
+    for plane in self.schema:
+        if plane is None or plane.name in written:
+            continue
+        result.array[self.get(plane.name)] |= add_legacy_plane(plane.name)
+    return result
 
-        The pixel data will not be shared between the two objects.
 
-        Parameters
-        ----------
-        plane_map
-            A mapping from legacy mask plane name to the new plane name and
-            description.  Schema planes the map does not name are written
-            under their own names.  If not provided, every schema plane is
-            written under its own name.
+def mask_from_legacy_array(
+    array2d: np.ndarray,
+    old_planes: Mapping[str, int],
+    *,
+    yx0: YX[int],
+    plane_map: Mapping[str, MaskPlane] | None = None,
+    sky_projection: SkyProjection | None = None,
+) -> Mask:
+    """Convert the pixel array and plane dictionary of an
+    `lsst.afw.image.Mask`.
 
-        Returns
-        -------
-        `lsst.afw.image.Mask`
-            Converted mask.
-        """
-        import lsst.afw.image
-        import lsst.geom
-
-        result = lsst.afw.image.Mask(self.bbox.to_legacy())
-        if plane_map is None:
-            plane_map = {plane.name: plane for plane in self.schema if plane is not None}
-
-        # Add a legacy plane to ``result`` and return its bitmask.
-        def add_legacy_plane(old_name: str) -> int:
-            return _legacy_bitmask(result.addMaskPlane(old_name))
-
-        written: set[str] = set()
-        for old_name, new_plane in plane_map.items():
-            old_bitmask = add_legacy_plane(old_name)
-            if new_plane in self.schema:
-                result.array[self.get(new_plane.name)] |= old_bitmask
-                written.add(new_plane.name)
-        # Write schema planes the map does not name under their own names.
-        for plane in self.schema:
-            if plane is None or plane.name in written:
-                continue
-            result.array[self.get(plane.name)] |= add_legacy_plane(plane.name)
-        return result
-
-    @staticmethod
-    def _from_legacy_array(
-        array2d: np.ndarray,
-        old_planes: Mapping[str, int],
-        *,
-        yx0: YX[int],
-        plane_map: Mapping[str, MaskPlane] | None = None,
-        sky_projection: SkyProjection | None = None,
-    ) -> Mask:
-        plane_map = _resolve_legacy_plane_map(plane_map, old_planes, array2d)
-        planes: list[MaskPlane] = list(plane_map.values())
-        new_name_to_old_bitmask: dict[str, int] = {}
-        for old_name, old_bit in old_planes.items():
-            old_bitmask = _legacy_bitmask(old_bit)
-            if new_plane := plane_map.get(old_name):
-                # Already added to 'planes' at initialization.
-                new_name_to_old_bitmask[new_plane.name] = old_bitmask
-            else:
-                if n_orphaned := np.count_nonzero(array2d & old_bitmask):
-                    raise RuntimeError(
-                        f"Legacy mask plane {old_name!r} is not remapped, "
-                        f"but {n_orphaned} pixels have this bit set."
-                    )
-        schema = MaskSchema(planes)
-        mask = Mask(0, schema=schema, yx0=yx0, shape=array2d.shape, sky_projection=sky_projection)
-        for new_name, old_bitmask in new_name_to_old_bitmask.items():
-            mask.set(new_name, array2d & old_bitmask)
-        return mask
-
-    @staticmethod
-    def read_legacy(
-        uri: ResourcePathExpression,
-        *,
-        plane_map: Mapping[str, MaskPlane] | None = None,
-        ext: str | int = 1,
-        fits_wcs_frame: Frame | None = None,
-    ) -> Mask:
-        """Read a FITS file written by `lsst.afw.image.Mask.writeFits`.
-
-        Parameters
-        ----------
-        uri
-            URI or file name.
-        plane_map
-            A mapping from legacy mask plane name to the new plane name and
-            description.  If not provided, the right legacy mask plane will be
-            guessed, but this can depend on which mask planes the legacy
-            mask actually has set.  Planes from
-            `get_legacy_optional_mask_planes` are added when the legacy mask
-            defines them and has pixels set in them.
-        ext
-            Name or index of the FITS HDU to read.
-        fits_wcs_frame
-            If not `None` and the HDU containing the mask has a FITS WCS,
-            attach a `SkyProjection` to the returned mask by converting that
-            WCS.
-
-        Returns
-        -------
-        `Mask`
-            Mask read from the file.
-        """
-        opaque_metadata = fits.FitsOpaqueMetadata()
-        fs, fspath = ResourcePath(uri).to_fsspec()
-        with fs.open(fspath) as stream, astropy.io.fits.open(stream) as hdu_list:
-            native_metadata = opaque_metadata.extract_legacy_primary_header(hdu_list[0].header)
-            result = Mask._read_legacy_hdu(
-                hdu_list[ext], opaque_metadata, plane_map=plane_map, fits_wcs_frame=fits_wcs_frame
-            )
-            result._opaque_metadata = opaque_metadata
-            result._metadata = native_metadata
-        return result
-
-    @staticmethod
-    def _read_legacy_hdu(
-        hdu: astropy.io.fits.ImageHDU | astropy.io.fits.CompImageHDU | astropy.io.fits.BinTableHDU,
-        opaque_metadata: fits.FitsOpaqueMetadata,
-        plane_map: Mapping[str, MaskPlane] | None = None,
-        fits_wcs_frame: Frame | None = None,
-        strip_legacy_planes: bool = True,
-    ) -> Mask:
-        if isinstance(hdu, astropy.io.fits.BinTableHDU):
-            hdu = astropy.io.fits.CompImageHDU(bintable=hdu)
-        yx0 = fits.read_yx0(hdu.header)
-        hdu.header.remove("LTV1", ignore_missing=True)
-        hdu.header.remove("LTV2", ignore_missing=True)
-        sky_projection: SkyProjection | None = None
-        if fits_wcs_frame is not None:
-            try:
-                fits_wcs = astropy.wcs.WCS(hdu.header)
-            except KeyError:
-                pass
-            else:
-                sky_projection = SkyProjection.from_fits_wcs(
-                    fits_wcs, pixel_frame=fits_wcs_frame, x0=yx0.x, y0=yx0.y
-                )
-        if any(card.keyword.startswith("MSKN") for card in hdu.header.cards):
-            # New ``lsst.images`` form: plane definitions are self-describing
-            # via MSKN/MSKM/MSKD cards, so no plane_map is needed.  The on-disk
-            # array packs every plane into one element; ``set`` repacks each
-            # plane into the (default uint8) in-memory layout by name.
-            schema = MaskSchema.from_fits_header(hdu.header)
-            mask = Mask(0, schema=schema, yx0=yx0, shape=hdu.data.shape, sky_projection=sky_projection)
-            for n, plane in enumerate(schema):
-                if plane is not None:
-                    mask.set(plane.name, hdu.data & hdu.header.get(f"MSKM{n:04d}", 1 << n))
-            schema.strip_header(hdu.header)
+    Parameters
+    ----------
+    array2d
+        Legacy mask array, with every plane packed into one integer.
+    old_planes
+        Mapping from legacy mask plane name to its bit index.
+    yx0
+        Position of the first pixel of the array.
+    plane_map
+        A mapping from legacy mask plane name to the new plane name and
+        description, as in `mask_from_legacy`.
+    sky_projection
+        Projection from pixels to sky.
+    """
+    plane_map = _resolve_legacy_plane_map(plane_map, old_planes, array2d)
+    planes: list[MaskPlane] = list(plane_map.values())
+    new_name_to_old_bitmask: dict[str, int] = {}
+    for old_name, old_bit in old_planes.items():
+        old_bitmask = _legacy_bitmask(old_bit)
+        if new_plane := plane_map.get(old_name):
+            # Already added to 'planes' at initialization.
+            new_name_to_old_bitmask[new_plane.name] = old_bitmask
         else:
-            # Legacy ``lsst.afw.image`` form: bit indices in MP_* cards are
-            # mapped to new planes via ``plane_map``.
-            old_planes = MaskPlane.read_legacy(hdu.header, strip=strip_legacy_planes)
-            resolved_map = _resolve_legacy_plane_map(plane_map, old_planes, hdu.data)
-            mask = Mask._from_legacy_array(
-                hdu.data, old_planes, yx0=yx0, plane_map=resolved_map, sky_projection=sky_projection
+            if n_orphaned := np.count_nonzero(array2d & old_bitmask):
+                raise RuntimeError(
+                    f"Legacy mask plane {old_name!r} is not remapped, "
+                    f"but {n_orphaned} pixels have this bit set."
+                )
+    schema = MaskSchema(planes)
+    mask = Mask(0, schema=schema, yx0=yx0, shape=array2d.shape, sky_projection=sky_projection)
+    for new_name, old_bitmask in new_name_to_old_bitmask.items():
+        mask.set(new_name, array2d & old_bitmask)
+    return mask
+
+
+def mask_read_legacy(
+    uri: ResourcePathExpression,
+    *,
+    plane_map: Mapping[str, MaskPlane] | None = None,
+    ext: str | int = 1,
+    fits_wcs_frame: Frame | None = None,
+) -> Mask:
+    """Read a FITS file written by `lsst.afw.image.Mask.writeFits`.
+
+    Parameters
+    ----------
+    uri
+        URI or file name.
+    plane_map
+        A mapping from legacy mask plane name to the new plane name and
+        description.  If not provided, the right legacy mask plane will be
+        guessed, but this can depend on which mask planes the legacy
+        mask actually has set.  Planes from
+        `get_legacy_optional_mask_planes` are added when the legacy mask
+        defines them and has pixels set in them.
+    ext
+        Name or index of the FITS HDU to read.
+    fits_wcs_frame
+        If not `None` and the HDU containing the mask has a FITS WCS,
+        attach a `SkyProjection` to the returned mask by converting that
+        WCS.
+
+    Returns
+    -------
+    `Mask`
+        Mask read from the file.
+    """
+    opaque_metadata = fits.FitsOpaqueMetadata()
+    fs, fspath = ResourcePath(uri).to_fsspec()
+    with fs.open(fspath) as stream, astropy.io.fits.open(stream) as hdu_list:
+        native_metadata = extract_legacy_primary_header(opaque_metadata, hdu_list[0].header)
+        result = mask_read_legacy_hdu(
+            hdu_list[ext], opaque_metadata, plane_map=plane_map, fits_wcs_frame=fits_wcs_frame
+        )
+        result._opaque_metadata = opaque_metadata
+        result._metadata = native_metadata
+    return result
+
+
+def mask_read_legacy_hdu(
+    hdu: astropy.io.fits.ImageHDU | astropy.io.fits.CompImageHDU | astropy.io.fits.BinTableHDU,
+    opaque_metadata: fits.FitsOpaqueMetadata,
+    plane_map: Mapping[str, MaskPlane] | None = None,
+    fits_wcs_frame: Frame | None = None,
+    strip_legacy_planes: bool = True,
+) -> Mask:
+    """Read a mask from an HDU written by `lsst.afw.image`, or from one
+    rewritten with ``MSKN`` cards.
+
+    Parameters
+    ----------
+    hdu
+        HDU holding the mask pixels.  Its header is modified in place.
+    opaque_metadata
+        Metadata of the file being read, to which the cards of this HDU that
+        are not interpreted are added.
+    plane_map
+        A mapping from legacy mask plane name to the new plane name and
+        description, as in `mask_from_legacy`.  Not used when the HDU
+        describes its planes with ``MSKN`` cards.
+    fits_wcs_frame
+        If not `None` and the HDU has a FITS WCS, attach a `SkyProjection` to
+        the returned mask by converting that WCS.
+    strip_legacy_planes
+        If `True` (default), delete the ``MP_`` cards.  If `False`, keep them,
+        re-indexed to the planes of the returned mask.
+    """
+    if isinstance(hdu, astropy.io.fits.BinTableHDU):
+        hdu = astropy.io.fits.CompImageHDU(bintable=hdu)
+    yx0 = fits.read_yx0(hdu.header)
+    hdu.header.remove("LTV1", ignore_missing=True)
+    hdu.header.remove("LTV2", ignore_missing=True)
+    sky_projection: SkyProjection | None = None
+    if fits_wcs_frame is not None:
+        try:
+            fits_wcs = astropy.wcs.WCS(hdu.header)
+        except KeyError:
+            pass
+        else:
+            sky_projection = SkyProjection.from_fits_wcs(
+                fits_wcs, pixel_frame=fits_wcs_frame, x0=yx0.x, y0=yx0.y
             )
-            if not strip_legacy_planes:
-                # Keep the MP_ cards for backwards compatibility, but re-index
-                # them to the (reshuffled) positions of the new schema so a
-                # legacy reader sees each plane at the bit it is actually
-                # packed into on disk.
-                _reindex_legacy_plane_cards(hdu.header, old_planes, resolved_map, mask.schema)
-        fits.strip_wcs_cards(hdu.header)
-        hdu.header.strip()
-        hdu.header.remove("EXTTYPE", ignore_missing=True)
-        hdu.header.remove("INHERIT", ignore_missing=True)
-        # afw set BUNIT on masks because of limitations in how FITS
-        # metadata is handled there.
-        hdu.header.remove("BUNIT", ignore_missing=True)
-        opaque_metadata.add_header(hdu.header)
-        return mask
+    if any(card.keyword.startswith("MSKN") for card in hdu.header.cards):
+        # New ``lsst.images`` form: plane definitions are self-describing
+        # via MSKN/MSKM/MSKD cards, so no plane_map is needed.  The on-disk
+        # array packs every plane into one element; ``set`` repacks each
+        # plane into the (default uint8) in-memory layout by name.
+        schema = MaskSchema.from_fits_header(hdu.header)
+        mask = Mask(0, schema=schema, yx0=yx0, shape=hdu.data.shape, sky_projection=sky_projection)
+        for n, plane in enumerate(schema):
+            if plane is not None:
+                mask.set(plane.name, hdu.data & hdu.header.get(f"MSKM{n:04d}", 1 << n))
+        schema.strip_header(hdu.header)
+    else:
+        # Legacy ``lsst.afw.image`` form: bit indices in MP_* cards are
+        # mapped to new planes via ``plane_map``.
+        old_planes = mask_plane_read_legacy(hdu.header, strip=strip_legacy_planes)
+        resolved_map = _resolve_legacy_plane_map(plane_map, old_planes, hdu.data)
+        mask = mask_from_legacy_array(
+            hdu.data, old_planes, yx0=yx0, plane_map=resolved_map, sky_projection=sky_projection
+        )
+        if not strip_legacy_planes:
+            # Keep the MP_ cards for backwards compatibility, but re-index
+            # them to the (reshuffled) positions of the new schema so a
+            # legacy reader sees each plane at the bit it is actually
+            # packed into on disk.
+            _reindex_legacy_plane_cards(hdu.header, old_planes, resolved_map, mask.schema)
+    fits.strip_wcs_cards(hdu.header)
+    hdu.header.strip()
+    hdu.header.remove("EXTTYPE", ignore_missing=True)
+    hdu.header.remove("INHERIT", ignore_missing=True)
+    # afw set BUNIT on masks because of limitations in how FITS
+    # metadata is handled there.
+    hdu.header.remove("BUNIT", ignore_missing=True)
+    opaque_metadata.add_header(hdu.header)
+    return mask
+
 
 def get_legacy_visit_image_mask_planes() -> dict[str, MaskPlane]:
     """Return a mapping from legacy mask plane name to `MaskPlane` instance
@@ -359,6 +355,7 @@ def get_legacy_visit_image_mask_planes() -> dict[str, MaskPlane]:
         "UNMASKEDNAN": MaskPlane("UNMASKED_NAN", "Pixel was found to be NaN unexpectedly."),
     }
 
+
 def get_legacy_difference_image_mask_planes() -> dict[str, MaskPlane]:
     """Return a mapping from legacy mask plane name to `MaskPlane` instance
     for LSST difference images, c. DP2.
@@ -380,6 +377,7 @@ def get_legacy_difference_image_mask_planes() -> dict[str, MaskPlane]:
         "DiaSources detected here are likely subtraction artifacts.",
     )
     return result
+
 
 def get_legacy_deep_coadd_mask_planes() -> dict[str, MaskPlane]:
     """Return a mapping from legacy mask plane name to `MaskPlane` instance
@@ -421,6 +419,7 @@ def get_legacy_deep_coadd_mask_planes() -> dict[str, MaskPlane]:
         ),
     }
 
+
 def get_legacy_non_cell_coadd_mask_planes() -> dict[str, MaskPlane]:
     """Return a mapping from legacy mask plane name to `MaskPlane` instance
     for LSST non-cell coadds such as ``template_coadd`` in DP2, and all
@@ -448,6 +447,7 @@ def get_legacy_non_cell_coadd_mask_planes() -> dict[str, MaskPlane]:
     )
     return result
 
+
 def get_legacy_template_mask_planes() -> dict[str, MaskPlane]:
     """Return a mapping from legacy mask plane name to `MaskPlane` instance
     for image differencing template images.
@@ -467,6 +467,7 @@ def get_legacy_template_mask_planes() -> dict[str, MaskPlane]:
         "DiaSources detected here are likely subtraction artifacts.",
     )
     return result
+
 
 def get_legacy_optional_mask_planes() -> dict[str, MaskPlane]:
     """Return a mapping from legacy mask plane name to `MaskPlane` instance
@@ -495,6 +496,7 @@ def get_legacy_optional_mask_planes() -> dict[str, MaskPlane]:
         ),
     }
 
+
 def _legacy_bitmask(old_bit: int) -> int:
     """Return the bitmask that selects a legacy mask plane's bit."""
     old_bitmask = 1 << old_bit
@@ -503,6 +505,7 @@ def _legacy_bitmask(old_bit: int) -> int:
         # numpy doesn't like.
         old_bitmask = -2147483648
     return old_bitmask
+
 
 def _resolve_legacy_plane_map(
     plane_map: Mapping[str, MaskPlane] | None,
@@ -534,6 +537,7 @@ def _resolve_legacy_plane_map(
             resolved[old_name] = plane
     return resolved
 
+
 def _guess_legacy_plane_map(old_planes: Mapping[str, int]) -> dict[str, MaskPlane]:
     """Guess which of the ``get_legacy_*_plane_map`` created the given mask
     plane dictionary and call it.
@@ -550,6 +554,7 @@ def _guess_legacy_plane_map(old_planes: Mapping[str, int]) -> dict[str, MaskPlan
             return get_legacy_non_cell_coadd_mask_planes()
         return get_legacy_deep_coadd_mask_planes()
     return get_legacy_visit_image_mask_planes()
+
 
 def _reindex_legacy_plane_cards(
     header: astropy.io.fits.Header,
@@ -590,13 +595,3 @@ def _reindex_legacy_plane_cards(
             header[keyword] = index
         else:
             del header[keyword]
-
-def _strip_legacy_plane_cards(header: astropy.io.fits.Header) -> None:
-    """Remove all legacy ``MP_*`` mask-plane cards from a FITS header.
-
-    These are written only so that legacy tooling can read masks reconstructed
-    from legacy cutouts; the ``lsst.images`` reader uses the serialized schema
-    instead, so it strips them rather than carrying them as opaque metadata.
-    """
-    for keyword in [card.keyword for card in header.cards if card.keyword.startswith("MP_")]:
-        del header[keyword]

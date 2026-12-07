@@ -24,12 +24,10 @@ import astropy.table
 import astropy.units
 import numpy as np
 import pydantic
-
-from .._cell_grid import CellGridBounds, CellIJ
-from .._geom import BoundsError, Box
-from .._image import Image
-from ..fields import BaseField
-from ..serialization import (
+from tadpl import BoundsError, Box, Image
+from tadpl.cells import CellGridBounds, CellIJ
+from tadpl.fields import BaseField
+from tadpl.serialization import (
     ArchiveReadError,
     ArchiveTree,
     InputArchive,
@@ -37,6 +35,9 @@ from ..serialization import (
     OutputArchive,
     TableModel,
 )
+
+from .._legacy_methods._cell_grid import cell_grid_to_legacy, cell_ij_to_legacy
+from .._legacy_methods._geom import to_legacy_float_point
 
 if TYPE_CHECKING:
     try:
@@ -188,7 +189,7 @@ class CellField(BaseField):
         for cell_index in bounds.cell_indices():
             array_index = cell_index - bounds.subgrid_start
             try:
-                value = legacy.gc[cell_index.to_legacy()]
+                value = legacy.gc[cell_ij_to_legacy(cell_index)]
             except KeyError:
                 value = np.nan
                 new_missing.add(cell_index)
@@ -211,10 +212,10 @@ class CellField(BaseField):
         """
         from lsst.cell_coadds import GridContainer, StitchedApertureCorrection
 
-        grid = self.bounds.grid.to_legacy()
+        grid = cell_grid_to_legacy(self.bounds.grid)
         gc = GridContainer[float](grid.shape)
         for cell_index in self.bounds.cell_indices():
-            gc[cell_index.to_legacy()] = self.value_in_cell(cell_index)
+            gc[cell_ij_to_legacy(cell_index)] = self.value_in_cell(cell_index)
         return StitchedApertureCorrection(grid, gc)
 
     @staticmethod
@@ -269,14 +270,14 @@ class CellField(BaseField):
         for cell_index in bounds.cell_indices():
             cell_bbox = bounds.grid.bbox_of(cell_index)
             try:
-                value = legacy.evaluate(cell_bbox.center.to_legacy_float_point())
+                value = legacy.evaluate(to_legacy_float_point(cell_bbox.center))
             except DomainError:
                 value = np.nan
             if not usable(value):
                 corner_values: list[float] = []
                 for corner in cell_bbox.boundary():
                     try:
-                        corner_value = legacy.evaluate(corner.to_legacy_float_point())
+                        corner_value = legacy.evaluate(to_legacy_float_point(corner))
                     except DomainError:
                         continue
                     if not usable(corner_value):
@@ -363,6 +364,7 @@ class CellApertureCorrectionMapSerializationModel(ArchiveTree):
     """
 
     SCHEMA_NAME: ClassVar[str] = "cell_aperture_correction_map"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = dict

@@ -12,23 +12,11 @@
 from __future__ import annotations
 
 __all__ = (
-    "annotate_errors",
     "arrays_to_legacy_points",
     "assert_cell_coadds_equal",
-    "assert_images_equal",
-    "assert_masked_images_equal",
-    "assert_masks_equal",
     "assert_obs_metadata_fields_equal",
-    "assert_psfs_equal",
-    "assert_sky_projections_equal",
-    "assert_values_equal",
     "assert_visit_images_equal",
     "cell_center_points",
-    "check_archive_tree_class_invariants",
-    "check_astropy_wcs_interface",
-    "check_bounds_contains_broadcasting",
-    "check_projection",
-    "check_transform",
     "compare_amplifier_to_legacy",
     "compare_aperture_corrections_to_legacy",
     "compare_cell_coadd_provenance_to_legacy_lazy",
@@ -44,65 +32,60 @@ __all__ = (
     "compare_psf_to_legacy",
     "compare_sky_projection_to_legacy_wcs",
     "compare_visit_image_to_legacy",
-    "iter_concrete_archive_tree_subclasses",
     "legacy_coords_to_astropy",
     "legacy_points_to_xy_array",
 )
 
 import dataclasses
-
-import re
-
-from abc import ABC, abstractmethod
-
-from collections.abc import Generator, Iterator, Mapping
-
-from contextlib import contextmanager
-
-from typing import TYPE_CHECKING, Any, Literal, NoReturn, Self, cast
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 import astropy.coordinates as coords
-
 import astropy.time
-
 import astropy.units as u
-
 import astropy.wcs.wcsapi
-
 import numpy as np
-
 import pytest
-
 from astropy.coordinates import SkyCoord
-
-from .._geom import XY, YX, Bounds, Box
-
-from .._image import Image
-
-from .._mask import (
+from tadpl import (
+    XY,
+    YX,
+    Box,
+    DetectorFrame,
+    Frame,
+    Image,
     Mask,
+    MaskedImage,
     MaskPlane,
-    get_legacy_non_cell_coadd_mask_planes,
-    get_legacy_visit_image_mask_planes,
+    SkyProjection,
+    TractFrame,
+)
+from tadpl.cells import CellGridBounds, CellIJ
+from tadpl.fields import BaseField, ChebyshevField
+from tadpl.psfs import PointSpreadFunction
+from tadpl.tests import (
+    annotate_errors,
+    assert_images_equal,
+    assert_masked_images_equal,
+    assert_psfs_equal,
+    assert_values_equal,
+    check_astropy_wcs_interface,
+    check_projection,
+    check_transform,
 )
 
-from .._masked_image import MaskedImage
-
+from .._legacy_methods._cell_grid import cell_ij_from_legacy
+from .._legacy_methods._geom import box_from_legacy, box_to_legacy, to_legacy_float_point
+from .._legacy_methods._image import image_from_legacy, image_to_legacy
+from .._legacy_methods._mask import (
+    get_legacy_non_cell_coadd_mask_planes,
+    get_legacy_visit_image_mask_planes,
+    mask_from_legacy,
+)
 from .._observation_summary_stats import ObservationSummaryStats
-
-from .._transforms import DetectorFrame, Frame, SkyFrame, SkyProjection, TractFrame, Transform
-
 from .._visit_image import VisitImage
-
 from ..cameras import Amplifier, Detector, DetectorType, ReadoutCorner
-
-from ..cells import CellCoadd, CellGridBounds, CellIJ, CoaddProvenance
-
-from ..fields import BaseField, ChebyshevField
-
-from ..psfs import PointSpreadFunction
-
-from ..serialization import ArchiveTree
+from ..cells import CellCoadd, CoaddProvenance
 
 if TYPE_CHECKING:
     try:
@@ -113,6 +96,44 @@ if TYPE_CHECKING:
         from lsst.afw.image import PhotoCalib as LegacyPhotoCalib
     except ImportError:
         type LegacyPhotoCalib = Any  # type: ignore[no-redef]
+
+# The sky-to-pixel direction of a SkyProjection is a numerical AST inversion
+# of the celestial projection, so it carries a small error floor (~1e-9 px).
+# A relative-only tolerance collapses to exact equality at pixel coordinate
+# zero, so comparisons that can include the origin need a small absolute pixel
+# tolerance to avoid reporting that numerical noise as a difference.
+_AST_INV_ATOL = 1e-7
+
+
+def _note_mask_difference(
+    err: AssertionError, a: Mask, b: Mask, *, label: str, names: Mapping[str, str] | None = None
+) -> None:
+    """Embed a plane-by-plane `Mask.compare` summary as a note on ``err``.
+
+    Parameters
+    ----------
+    err
+        Exception to attach the summary to.
+    a
+        First mask compared.
+    b
+        Second mask compared.
+    label
+        Prefix for the failure message.
+    names
+        Optional mapping from mask-plane names used by ``a`` and ``b`` to
+        names to display in the summary (e.g. the legacy names, when
+        comparing against legacy code).
+    """
+    diff = a.compare(b)
+    if not diff:
+        return
+    shown = names or {}
+    summary = "\n".join(
+        f"{label}[{shown.get(name, name)}]: +{added} -{removed}" for name, (added, removed) in diff.items()
+    )
+    err.add_note(summary)
+
 
 def assert_visit_images_equal(
     a: VisitImage,
@@ -150,6 +171,7 @@ def assert_visit_images_equal(
     assert a.backgrounds.subtracted == b.backgrounds.subtracted
     assert a.bounds == b.bounds
     assert_psfs_equal(a.psf, b.psf)
+
 
 def assert_cell_coadds_equal(
     a: CellCoadd,
@@ -191,6 +213,7 @@ def assert_cell_coadds_equal(
             assert_values_equal(field._array, other_field._array, label=f"aperture_corrections/{name}")
     assert_psfs_equal(a.psf, b.psf)
 
+
 def compare_image_to_legacy(
     image: Image,
     legacy_image: Any,
@@ -215,11 +238,12 @@ def compare_image_to_legacy(
     atol
         Absolute tolerance for the pixel-value comparison.
     """
-    assert image.bbox == Box.from_legacy(legacy_image.getBBox())
+    assert image.bbox == box_from_legacy(legacy_image.getBBox())
     if expect_view is not None:
         assert np.may_share_memory(image.array, legacy_image.array) == expect_view
     if not expect_view:
         assert_values_equal(image.array, legacy_image.array, atol=atol, label=label)
+
 
 def compare_mask_to_legacy(
     mask: Mask,
@@ -245,7 +269,7 @@ def compare_mask_to_legacy(
         Prefix for the failure message; each plane is reported as
         ``"{label}[<plane>]"``.
     """
-    assert mask.bbox == Box.from_legacy(legacy_mask.getBBox())
+    assert mask.bbox == box_from_legacy(legacy_mask.getBBox())
     if plane_map is None:
         plane_map = {plane.name: plane for plane in mask.schema if plane is not None}
     legacy_planes = legacy_mask.getMaskPlaneDict()
@@ -270,8 +294,9 @@ def compare_mask_to_legacy(
             )
     except AssertionError as err:
         names = {new_plane.name: old_name for old_name, new_plane in plane_map.items()}
-        _note_mask_difference(err, mask, Mask.from_legacy(legacy_mask, plane_map), label=label, names=names)
+        _note_mask_difference(err, mask, mask_from_legacy(legacy_mask, plane_map), label=label, names=names)
         raise
+
 
 def compare_masked_image_to_legacy(
     masked_image: MaskedImage,
@@ -344,6 +369,7 @@ def compare_masked_image_to_legacy(
                 atol=variance_atol,
             )
 
+
 def compare_visit_image_to_legacy(
     visit_image: VisitImage,
     legacy_exposure: Any,
@@ -396,7 +422,7 @@ def compare_visit_image_to_legacy(
         expect_view=expect_view,
         alternates=alternates,
     )
-    detector_bbox = Box.from_legacy(legacy_exposure.getDetector().getBBox())
+    detector_bbox = box_from_legacy(legacy_exposure.getDetector().getBBox())
     with annotate_errors("sky_projection"):
         compare_sky_projection_to_legacy_wcs(
             visit_image.sky_projection,
@@ -469,6 +495,7 @@ def compare_visit_image_to_legacy(
                         subimage_bbox=tiny_bbox,
                     )
 
+
 def compare_photo_calib_to_legacy(
     photometric_scaling: BaseField | None,
     legacy_photo_calib: LegacyPhotoCalib,
@@ -500,6 +527,7 @@ def compare_photo_calib_to_legacy(
             subimage_bbox,
         )
 
+
 def _check_cell_coadd_geometry(cell_coadd: CellCoadd, tract_bbox: Box) -> None:
     """Check the geometric self-consistency of a cell coadd's patch,
     bounds, grid, and bounding box.
@@ -520,6 +548,7 @@ def _check_cell_coadd_geometry(cell_coadd: CellCoadd, tract_bbox: Box) -> None:
     # that they overlap (i.e. intersection does not raise).
     cell_coadd.bounds.bbox.intersection(cell_coadd.bbox)
     assert cell_coadd.grid.bbox.contains(cell_coadd.bbox)
+
 
 def cell_center_points(bounds: CellGridBounds) -> YX[np.ndarray]:
     """Return the centers of the non-missing cells of cell grid bounds.
@@ -544,6 +573,7 @@ def cell_center_points(bounds: CellGridBounds) -> YX[np.ndarray]:
         xs.append(bbox.x.center)
         ys.append(bbox.y.center)
     return YX(y=np.array(ys), x=np.array(xs))
+
 
 def compare_cell_coadd_to_legacy(
     cell_coadd: CellCoadd,
@@ -573,7 +603,7 @@ def compare_cell_coadd_to_legacy(
     psf_points
         Points to use to compare the PSFs.
     """
-    legacy_stitched = legacy_cell_coadd.stitch(cell_coadd.bbox.to_legacy())
+    legacy_stitched = legacy_cell_coadd.stitch(box_to_legacy(cell_coadd.bbox))
     compare_image_to_legacy(cell_coadd.image, legacy_stitched.image, expect_view=False)
     compare_mask_to_legacy(cell_coadd.mask, legacy_stitched.mask, plane_map=plane_map)
     compare_image_to_legacy(cell_coadd.variance, legacy_stitched.variance, expect_view=False)
@@ -634,6 +664,7 @@ def compare_cell_coadd_to_legacy(
         if provenance := alternates.get("provenance"):
             compare_cell_coadd_provenance_to_legacy(provenance, legacy_cell_coadd)
 
+
 def compare_cell_coadd_provenance_to_legacy(
     provenance: CoaddProvenance, legacy_cell_coadd: MultipleCellCoadd
 ) -> None:
@@ -650,7 +681,7 @@ def compare_cell_coadd_provenance_to_legacy(
     from lsst.cell_coadds import ObservationIdentifiers
 
     for legacy_cell in legacy_cell_coadd.cells.values():
-        cell_index = CellIJ.from_legacy(legacy_cell.identifiers.cell)
+        cell_index = cell_ij_from_legacy(legacy_cell.identifiers.cell)
         prov = provenance[cell_index]
         assert prov is not None, f"Legacy cell {cell_index} has inputs, so its provenance is not empty."
         legacy_table = astropy.table.Table(
@@ -731,6 +762,7 @@ def compare_cell_coadd_provenance_to_legacy(
             polygon_key = ObservationIdentifiers(**{k: row[k] for k in row.keys() if k != "polygon"})
             legacy_polygon = legacy_cell_coadd.common.visit_polygons[polygon_key]
             assert legacy_polygon == row["polygon"].to_legacy()
+
 
 def compare_cell_coadd_to_legacy_lazy(
     cell_coadd: CellCoadd,
@@ -855,6 +887,7 @@ def compare_cell_coadd_to_legacy_lazy(
         if provenance := alternates.get("provenance"):
             compare_cell_coadd_provenance_to_legacy_lazy(provenance, legacy_exposure, cell_coadd.bounds)
 
+
 def compare_cell_coadd_provenance_to_legacy_lazy(
     provenance: CoaddProvenance,
     legacy_exposure: Any,
@@ -917,13 +950,14 @@ def compare_cell_coadd_provenance_to_legacy_lazy(
         overlapping = {
             (row["visit"], row["ccd"])
             for row in coadd_inputs.ccds.subsetContaining(
-                bbox.center.to_legacy_float_point(), wcs, includeValidPolygon=True
+                to_legacy_float_point(bbox.center), wcs, includeValidPolygon=True
             )
         }
         keys = {(row["visit"], row["detector"]) for row in rows}
         assert overlapping <= keys, "Inputs overlapping a cell center must contribute to that cell."
         centered = {(row["visit"], row["detector"]) for row in rows if row["overlaps_center"]}
         assert centered == overlapping, "overlaps_center must match which inputs cover the cell center."
+
 
 def compare_psf_to_legacy(
     psf: PointSpreadFunction,
@@ -977,7 +1011,7 @@ def compare_psf_to_legacy(
                     legacy_psf.computeKernelImage(p)
             continue
         try:
-            legacy_kernel = Image.from_legacy(legacy_psf.computeKernelImage(p))
+            legacy_kernel = image_from_legacy(legacy_psf.computeKernelImage(p))
         except InvalidPsfError:
             if not approximate:
                 raise
@@ -985,9 +1019,9 @@ def compare_psf_to_legacy(
             # legacy PSF cannot be evaluated at its center, so there is
             # nothing to compare at this point.
             continue
-        legacy_kernel_bbox = Box.from_legacy(legacy_psf.computeKernelBBox(p))
-        legacy_stellar_bbox = Box.from_legacy(legacy_psf.computeImageBBox(p))
-        legacy_stellar = Image.from_legacy(legacy_psf.computeImage(p))
+        legacy_kernel_bbox = box_from_legacy(legacy_psf.computeKernelBBox(p))
+        legacy_stellar_bbox = box_from_legacy(legacy_psf.computeImageBBox(p))
+        legacy_stellar = image_from_legacy(legacy_psf.computeImage(p))
         kernel = psf.compute_kernel_image(x=p.x, y=p.y)
         stellar_bbox = psf.compute_stellar_bbox(x=p.x, y=p.y)
         stellar = psf.compute_stellar_image(x=p.x, y=p.y)
@@ -1013,6 +1047,7 @@ def compare_psf_to_legacy(
             assert stellar == legacy_stellar
         n_points_tested += 1
     return n_points_tested
+
 
 def compare_field_to_legacy(
     field: BaseField,
@@ -1047,9 +1082,9 @@ def compare_field_to_legacy(
     from lsst.afw.math import BoundedField as LegacyBoundedField
 
     if expect_subset_bounds:
-        assert Box.from_legacy(legacy_field.getBBox()).contains(field.bounds.bbox)
+        assert box_from_legacy(legacy_field.getBBox()).contains(field.bounds.bbox)
     else:
-        assert field.bounds.bbox == Box.from_legacy(legacy_field.getBBox())
+        assert field.bounds.bbox == box_from_legacy(legacy_field.getBBox())
     if eval_points is not None:
         pixel_xy = eval_points.map(np.ravel)
     else:
@@ -1074,11 +1109,12 @@ def compare_field_to_legacy(
         return
     if eval_points is not None:
         return
-    legacy_image_1 = Image(0, bbox=subimage_bbox, dtype=np.float64).to_legacy()
+    legacy_image_1 = image_to_legacy(Image(0, bbox=subimage_bbox, dtype=np.float64))
     legacy_field.addToImage(legacy_image_1, overlapOnly=True)
     assert_images_equal(
-        field.render(subimage_bbox), Image.from_legacy(legacy_image_1, unit=field.unit), rtol=1e-13
+        field.render(subimage_bbox), image_from_legacy(legacy_image_1, unit=field.unit), rtol=1e-13
     )
+
 
 def compare_aperture_corrections_to_legacy(
     aperture_corrections: Mapping[str, BaseField | None],
@@ -1118,7 +1154,7 @@ def compare_aperture_corrections_to_legacy(
     for name, field in aperture_corrections.items():
         legacy_field = legacy_ap_corr_map[name]
         if field is None:
-            points = Box.from_legacy(legacy_field.getBBox()).meshgrid(n=3).map(np.ravel)
+            points = box_from_legacy(legacy_field.getBBox()).meshgrid(n=3).map(np.ravel)
             for p in arrays_to_legacy_points(points.x, points.y):
                 try:
                     value = legacy_field.evaluate(p)
@@ -1134,6 +1170,7 @@ def compare_aperture_corrections_to_legacy(
             expect_subset_bounds=expect_subset_bounds,
             rtol=rtol,
         )
+
 
 def compare_observation_summary_stats_to_legacy(
     summary_stats: ObservationSummaryStats,
@@ -1157,6 +1194,7 @@ def compare_observation_summary_stats_to_legacy(
         a = getattr(legacy_summary_stats, field.name)
         b = getattr(summary_stats, field.name)
         assert_values_equal(a, b, label=field.name)
+
 
 def compare_sky_projection_to_legacy_wcs[F: Frame](
     sky_projection: SkyProjection[F],
@@ -1230,6 +1268,7 @@ def compare_sky_projection_to_legacy_wcs[F: Frame](
             is_fits=True,
         )
 
+
 def legacy_points_to_xy_array(legacy_points: list[Any]) -> XY[np.ndarray]:
     """Convert a list of ``lsst.geom.Point2D`` objects to an `.XY` array.
 
@@ -1239,6 +1278,7 @@ def legacy_points_to_xy_array(legacy_points: list[Any]) -> XY[np.ndarray]:
         Legacy ``lsst.geom.Point2D`` objects to convert.
     """
     return XY(x=np.array([p.x for p in legacy_points]), y=np.array([p.y for p in legacy_points]))
+
 
 def legacy_coords_to_astropy(legacy_coords: list[Any]) -> SkyCoord:
     """Convert a list of ``lsst.geom.SpherePoint`` objects to an Astropy
@@ -1254,6 +1294,7 @@ def legacy_coords_to_astropy(legacy_coords: list[Any]) -> SkyCoord:
         dec=np.array([p.getDec().asRadians() for p in legacy_coords]) * u.rad,
     )
 
+
 def arrays_to_legacy_points(x: np.ndarray, y: np.ndarray) -> list[Any]:
     """Convert arrays of ``x`` and ``y`` to a list of ``lsst.geom.Point2D``.
 
@@ -1267,6 +1308,7 @@ def arrays_to_legacy_points(x: np.ndarray, y: np.ndarray) -> list[Any]:
     from lsst.geom import Point2D
 
     return [Point2D(x=xv, y=yv) for xv, yv in zip(x, y)]
+
 
 def compare_amplifier_to_legacy(
     amplifier: Amplifier,
@@ -1291,29 +1333,29 @@ def compare_amplifier_to_legacy(
         Whether the amplifier is expected to carry nominal calibrations.
     """
     assert legacy_amplifier.getName() == amplifier.name
-    assert Box.from_legacy(legacy_amplifier.getBBox()) == amplifier.bbox
+    assert box_from_legacy(legacy_amplifier.getBBox()) == amplifier.bbox
     if is_raw_assembled:
         raw_geom = amplifier.assembled_raw_geometry
     else:
         raw_geom = amplifier.unassembled_raw_geometry
     assert raw_geom is not None
     assert ReadoutCorner.from_legacy(legacy_amplifier.getReadoutCorner()) == raw_geom.readout_corner
-    assert Box.from_legacy(legacy_amplifier.getRawBBox()) == raw_geom.bbox
-    assert Box.from_legacy(legacy_amplifier.getRawDataBBox()) == raw_geom.data_bbox
+    assert box_from_legacy(legacy_amplifier.getRawBBox()) == raw_geom.bbox
+    assert box_from_legacy(legacy_amplifier.getRawDataBBox()) == raw_geom.data_bbox
     assert legacy_amplifier.getRawFlipX() == raw_geom.flip_x
     assert legacy_amplifier.getRawFlipY() == raw_geom.flip_y
     assert legacy_amplifier.getRawXYOffset().getX() == raw_geom.x_offset
     assert legacy_amplifier.getRawXYOffset().getY() == raw_geom.y_offset
     assert (
-        Box.from_legacy(legacy_amplifier.getRawHorizontalOverscanBBox()) == raw_geom.horizontal_overscan_bbox
+        box_from_legacy(legacy_amplifier.getRawHorizontalOverscanBBox()) == raw_geom.horizontal_overscan_bbox
     )
-    assert Box.from_legacy(legacy_amplifier.getRawVerticalOverscanBBox()) == raw_geom.vertical_overscan_bbox
+    assert box_from_legacy(legacy_amplifier.getRawVerticalOverscanBBox()) == raw_geom.vertical_overscan_bbox
     if raw_geom.horizontal_prescan_bbox is None:
         # `Box` requires a positive size, so an amplifier with no prescan
         # region carries `None` here.
         assert legacy_amplifier.getRawPrescanBBox().isEmpty()
     else:
-        assert Box.from_legacy(legacy_amplifier.getRawPrescanBBox()) == raw_geom.horizontal_prescan_bbox
+        assert box_from_legacy(legacy_amplifier.getRawPrescanBBox()) == raw_geom.horizontal_prescan_bbox
     if expect_nominal_calibrations:
         assert amplifier.nominal_calibrations is not None
         assert_values_equal(
@@ -1347,6 +1389,7 @@ def compare_amplifier_to_legacy(
         )
         assert legacy_amplifier.getLinearityType() == amplifier.nominal_calibrations.linearity_type
 
+
 def compare_detector_to_legacy(
     detector: Detector,
     legacy_detector: Any,
@@ -1374,7 +1417,7 @@ def compare_detector_to_legacy(
     assert legacy_detector.getName() == detector.name
     assert legacy_detector.getId() == detector.id
     assert DetectorType.from_legacy(legacy_detector.getType()) == detector.type
-    assert Box.from_legacy(legacy_detector.getBBox()) == detector.bbox
+    assert box_from_legacy(legacy_detector.getBBox()) == detector.bbox
     assert legacy_detector.getSerial() == detector.serial
     legacy_orientation = legacy_detector.getOrientation()
     assert legacy_orientation.getFpPosition3().getX() == detector.orientation.focal_plane_x
@@ -1417,9 +1460,11 @@ def compare_detector_to_legacy(
         out_atol=1e-7 * u.arcsec,
     )
 
+
 def _angle_to_astropy(angle: Any) -> u.Quantity:
     """Convert an `lsst.geom.Angle` to an Astropy angular quantity."""
     return u.Quantity(angle.asRadians(), u.rad)
+
 
 def _observatory_to_location(observatory: Any) -> coords.EarthLocation:
     """Convert an `lsst.afw.coord.Observatory` to an Astropy
@@ -1430,6 +1475,7 @@ def _observatory_to_location(observatory: Any) -> coords.EarthLocation:
         lat=observatory.getLatitude().asRadians() * u.rad,
         height=observatory.getElevation() * u.m,
     )
+
 
 def assert_obs_metadata_fields_equal(actual: Any, expected: Any, *, label: str = "") -> None:
     """Assert that two ObservationInfo or VisitInfo field values are equal.

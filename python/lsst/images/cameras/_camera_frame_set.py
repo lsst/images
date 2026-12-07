@@ -17,17 +17,11 @@ from typing import Any, ClassVar
 
 import astropy.units as u
 import pydantic
-
-from .._geom import Bounds, Box
-from .._transforms import (
-    FrameLookupError,
-    FrameSet,
-    Transform,
-    _frames,  # use this import style to facilitate pattern matching
-)
-from .._transforms import _ast as astshim
-from ..describe import DescribeOptions, FieldRole, Report, ReportField
-from ..serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
+from tadpl import Bounds, Box, FrameLookupError, FrameSet, Transform
+from tadpl._transforms import _ast as astshim
+from tadpl._transforms import _frames
+from tadpl.describe import DescribeOptions, FieldRole, Report, ReportField
+from tadpl.serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive
 
 
 class CameraFrameSet(FrameSet):
@@ -274,6 +268,7 @@ class CameraFrameSetSerializationModel(ArchiveTree):
     """Serialization model for `CameraFrameSet`."""
 
     SCHEMA_NAME: ClassVar[str] = "camera_frame_set"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = CameraFrameSet

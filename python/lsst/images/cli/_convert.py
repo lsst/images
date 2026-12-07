@@ -19,8 +19,7 @@ from typing import TYPE_CHECKING, Any
 import astropy.io.fits
 import click
 from click.core import ParameterSource
-
-from ..serialization import backend_for_path, write_archive
+from tadpl.serialization import backend_for_path, write_archive
 
 if TYPE_CHECKING:
     from .. import VisitImage
@@ -149,7 +148,7 @@ def _read_legacy(
     if legacy_type == "cell_coadd":
         from lsst.cell_coadds import MultipleCellCoadd
 
-        from .. import get_legacy_deep_coadd_mask_planes
+        from .._legacy_methods._mask import get_legacy_deep_coadd_mask_planes
         from ..cells import CellCoadd
 
         legacy = MultipleCellCoadd.read_fits(input)

@@ -13,106 +13,60 @@
 from __future__ import annotations
 
 __all__ = (
-    "FITS_SOURCE_REGEX",
-    "JSON_COLUMN",
-    "JSON_EXTNAME",
-    "ExtensionHDU",
-    "ExtensionKey",
-    "FitsCompressionAlgorithm",
-    "FitsCompressionOptions",
-    "FitsDitherAlgorithm",
-    "FitsExternalMetadata",
-    "FitsOpaqueMetadata",
-    "FitsQuantizationOptions",
-    "InvalidFitsArchiveError",
-    "PointerModel",
-    "PrecompressedImage",
-    "add_offset_wcs",
+    "extract_legacy_primary_header",
+    "get_instrumental_unit",
     "parse_legacy_bunit",
-    "read_offset_wcs",
-    "read_yx0",
-    "strip_butler_cards",
     "strip_legacy_exposure_cards",
-    "strip_wcs_cards",
-    "suppress_fits_card_warnings",
 )
-
-import contextlib
-
-import dataclasses
-
-import enum
 
 import itertools
-
-import re
-
-import string
-
-import warnings
-
-from collections.abc import Iterator
-
-from typing import Any, ClassVar, Self, final
+from typing import Any
 
 import astropy.io.fits
+import astropy.units
+from tadpl.fits import ExtensionKey, FitsOpaqueMetadata, strip_butler_cards
 
-import astropy.io.fits.verify
 
-import numpy as np
+def extract_legacy_primary_header(
+    self: FitsOpaqueMetadata, header: astropy.io.fits.Header
+) -> dict[str, Any]:  # numpydoc ignore=PR01
+    """Update the opaque metadata with the header of the primary HDU
+    of a legacy (`lsst.afw.image`) FITS file, stripping cards we know we
+    don't need and extracting any ``LSST IMAGES ...`` cards into a
+    dictionary we return.
 
-import pydantic
+    Parameters
+    ----------
+    header
+        Primary HDU header of the legacy FITS file.
+    """
+    metadata: dict[str, Any] = {}
+    for n in itertools.count():
+        if (key := header.pop(f"LSST IMAGES KEY {n + 1}", ...)) is ...:
+            break
+        value = header.pop(f"LSST IMAGES VALUE {n + 1}")
+        metadata[key] = value
+    primary_header = header.copy(strip=True)
+    # No idea what these spare TAN-SIP headers are doing in the afw
+    # FITS files, but we'll strip them here:
+    primary_header.remove("A_ORDER", ignore_missing=True)
+    primary_header.remove("B_ORDER", ignore_missing=True)
+    primary_header.remove("DATE", ignore_missing=True)
+    strip_legacy_exposure_cards(primary_header)
+    strip_butler_cards(primary_header)
+    self.headers[ExtensionKey()] = primary_header
+    return metadata
 
-from .._geom import YX, Box
 
-from ..serialization import (
-    ArchiveReadError,
-    ExternalMetadata,
-    ExternalMetadataValue,
-    OpaqueArchiveMetadata,
-    TableColumnModel,
-)
+def get_instrumental_unit(self: FitsOpaqueMetadata) -> astropy.units.UnitBase | None:  # numpydoc ignore=PR01
+    """Extract the ``LSST ISR UNIT`` key from the primary header (if it
+    exists) and wrap it with Astropy.
+    """
+    if (primary_header := self.headers.get(ExtensionKey())) is not None:
+        if (instrumental_unit_str := primary_header.get("LSST ISR UNITS")) is not None:
+            return astropy.units.Unit(instrumental_unit_str)
+    return None
 
-@final
-@dataclasses.dataclass
-class FitsOpaqueMetadata(OpaqueArchiveMetadata):
-
-    def extract_legacy_primary_header(self, header: astropy.io.fits.Header) -> dict[str, Any]:
-        """Update the opaque metadata with the header of the primary HDU
-        of a legacy (`lsst.afw.image`) FITS file, stripping cards we know we
-        don't need and extracting any ``LSST IMAGES ...`` cards into a
-        dictionary we return.
-
-        Parameters
-        ----------
-        header
-            Primary HDU header of the legacy FITS file.
-        """
-        metadata: dict[str, Any] = {}
-        for n in itertools.count():
-            if (key := header.pop(f"LSST IMAGES KEY {n + 1}", ...)) is ...:
-                break
-            value = header.pop(f"LSST IMAGES VALUE {n + 1}")
-            metadata[key] = value
-        primary_header = header.copy(strip=True)
-        # No idea what these spare TAN-SIP headers are doing in the afw
-        # FITS files, but we'll strip them here:
-        primary_header.remove("A_ORDER", ignore_missing=True)
-        primary_header.remove("B_ORDER", ignore_missing=True)
-        primary_header.remove("DATE", ignore_missing=True)
-        strip_legacy_exposure_cards(primary_header)
-        strip_butler_cards(primary_header)
-        self.headers[ExtensionKey()] = primary_header
-        return metadata
-
-    def get_instrumental_unit(self) -> astropy.units.UnitBase | None:
-        """Extract the ``LSST ISR UNIT`` key from the primary header (if it
-        exists) and wrap it with Astropy.
-        """
-        if (primary_header := self.headers.get(ExtensionKey())) is not None:
-            if (instrumental_unit_str := primary_header.get("LSST ISR UNITS")) is not None:
-                return astropy.units.Unit(instrumental_unit_str)
-        return None
 
 def strip_legacy_exposure_cards(header: astropy.io.fits.Header) -> None:
     """Strip header keywords added by lsst.afw.image.Exposure.
@@ -135,6 +89,7 @@ def strip_legacy_exposure_cards(header: astropy.io.fits.Header) -> None:
     ):
         header.remove(f"{name}_ID", ignore_missing=True)
         header.remove(f"ARCHIVE_ID_{name}", ignore_missing=True)
+
 
 def parse_legacy_bunit(
     bunit: str, instrumental_unit: astropy.units.UnitBase | None = None

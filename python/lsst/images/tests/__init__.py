@@ -10,9 +10,8 @@
 # license that can be found in the LICENSE file.
 
 from ._checks import *
-from ._creation import *
 from ._data_ids import *
 from ._reset_afw_mask_planes import *
-from ._roundtrip import *
-from ._schema_coverage import *
-from ._schema_fixtures import *
+
+# The names of the tadpl module are part of the interface of this one.
+from tadpl.tests import *

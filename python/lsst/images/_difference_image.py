@@ -29,32 +29,39 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 import astropy.units
 import pydantic
 from astro_metadata_translator import ObservationInfo
-
-from ._backgrounds import BackgroundMap
-from ._geom import Bounds, Box, NoOverlapError
-from ._image import Image
-from ._mask import Mask, MaskPlane, MaskSchema, get_legacy_difference_image_mask_planes
-from ._observation_summary_stats import ObservationSummaryStats
-from ._polygon import Polygon
-from ._transforms import DetectorFrame, SkyProjection, TractFrame, Transform
-from ._visit_image import VisitImage, VisitImageSerializationModel
-from .aperture_corrections import (
-    ApertureCorrectionMap,
+from tadpl import (
+    BackgroundMap,
+    Bounds,
+    Box,
+    DetectorFrame,
+    Image,
+    Mask,
+    MaskPlane,
+    MaskSchema,
+    NoOverlapError,
+    Polygon,
+    SkyProjection,
+    TractFrame,
 )
-from .cameras import Detector
-from .convolution_kernels import ConvolutionKernel, ConvolutionKernelSerializationModel
-from .describe import DescribeOptions, FieldRole, Report, ReportField, ReportTable
-from .fields import Field
-from .psfs import (
-    PointSpreadFunction,
-)
-from .serialization import (
+from tadpl.convolution_kernels import ConvolutionKernel, ConvolutionKernelSerializationModel
+from tadpl.describe import DescribeOptions, FieldRole, Report, ReportField, ReportTable
+from tadpl.fields import Field
+from tadpl.psfs import PointSpreadFunction
+from tadpl.serialization import (
     ArchiveReadError,
     InputArchive,
     InvalidParameterError,
     MetadataValue,
     OutputArchive,
 )
+
+from ._legacy_methods._geom import box_from_legacy, to_legacy_float_point
+from ._legacy_methods._mask import get_legacy_difference_image_mask_planes
+from ._legacy_methods._transforms._transform import transform_from_legacy
+from ._observation_summary_stats import ObservationSummaryStats
+from ._visit_image import VisitImage, VisitImageSerializationModel
+from .aperture_corrections import ApertureCorrectionMap
+from .cameras import Detector
 
 if TYPE_CHECKING:
     from lsst.daf.butler import DataId, DimensionRecord
@@ -361,7 +368,7 @@ class DifferenceImage(VisitImage):
         return DifferenceImageSerializationModel[pointer_type]  # type: ignore
 
     @staticmethod
-    def from_legacy(  # type: ignore[override]
+    def from_legacy(
         legacy: LegacyExposure,
         *,
         exposure_record: DimensionRecord | None,
@@ -420,7 +427,7 @@ class DifferenceImage(VisitImage):
         return super().to_legacy(copy=copy, plane_map=plane_map)
 
     @staticmethod
-    def read_legacy(  # type: ignore[override]
+    def read_legacy(
         filename: str,
         *,
         exposure_record: DimensionRecord | None,
@@ -688,7 +695,7 @@ class DifferenceImageTemplateInfo(pydantic.BaseModel, ser_json_inf_nan="constant
             tract = legacy_template_psf.getTract(n)
             patch = legacy_template_psf.getPatch(n)
             dataset_id, dataset_run = butler_info[tract, patch]
-            patch_bbox = Box.from_legacy(legacy_template_psf.getBBox(n))
+            patch_bbox = box_from_legacy(legacy_template_psf.getBBox(n))
             coadd_frame = TractFrame(
                 skymap=skymap,
                 tract=tract,
@@ -698,7 +705,7 @@ class DifferenceImageTemplateInfo(pydantic.BaseModel, ser_json_inf_nan="constant
                 # argument).
                 bbox=patch_bbox,
             )
-            detector_to_coadd = Transform.from_legacy(
+            detector_to_coadd = transform_from_legacy(
                 makeWcsPairTransform(
                     # CoaddPsf method names did not anticipate being used for
                     # detector-level templates, so this is confusing:
@@ -741,7 +748,7 @@ class DifferenceImageTemplateInfo(pydantic.BaseModel, ser_json_inf_nan="constant
                     )
                 continue
             try:
-                psf_shape = legacy_template_psf.computeShape(bounds.centroid.to_legacy_float_point())
+                psf_shape = legacy_template_psf.computeShape(to_legacy_float_point(bounds.centroid))
             except Exception:
                 if log is not None:
                     log.exception(
@@ -868,6 +875,7 @@ class DifferenceImageSerializationModel[P: pydantic.BaseModel](VisitImageSeriali
     """A Pydantic model used to represent a serialized `DifferenceImage`."""
 
     SCHEMA_NAME: ClassVar[str] = "difference_image"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.3.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = DifferenceImage

@@ -11,56 +11,37 @@
 
 from __future__ import annotations
 
-__all__ = ("PiffSerializationModel", "PiffWrapper")
+__all__ = ("piff_psf_from_legacy", "piff_psf_to_legacy")
 
-import operator
+from typing import TYPE_CHECKING, Any
 
-from collections.abc import Iterator
-
-from contextlib import contextmanager
-
-from functools import cached_property
-
-from logging import getLogger
-
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal
-
-import astropy.io.fits
-
-import numpy as np
-
-import pydantic
-
-from .. import serialization
-
-from .._concrete_bounds import BoundsSerializationModel
-
-from .._geom import XY, YX, Bounds, Box, SerializableXY
-
-from .._image import Image
-
-from ..utils import round_half_down
-
-from ._base import PointSpreadFunction
+from tadpl import Bounds
+from tadpl.psfs import PiffWrapper
 
 if TYPE_CHECKING:
-    import galsim.wcs
-    import piff
-    import piff.config
-
     try:
         from lsst.meas.extensions.piff.piffPsf import PiffPsf as LegacyPiffPsf
     except ImportError:
         type LegacyPiffPsf = Any  # type: ignore[no-redef]
 
-class PiffWrapper(PointSpreadFunction):
 
-    @classmethod
-    def from_legacy(cls, legacy_psf: LegacyPiffPsf, bounds: Bounds) -> PiffWrapper:
-        return cls(impl=legacy_psf._piffResult, bounds=bounds, stamp_size=int(legacy_psf.width))
+def piff_psf_from_legacy(
+    cls: type[PiffWrapper], legacy_psf: LegacyPiffPsf, bounds: Bounds
+) -> PiffWrapper:  # numpydoc ignore=PR01
+    """Convert from a legacy `lsst.meas.extensions.piff.piffPsf.PiffPsf`.
 
-    def to_legacy(self) -> LegacyPiffPsf:
-        """Convert to a legacy `lsst.meas.extensions.piff.piffPsf`."""
-        from lsst.meas.extensions.piff.piffPsf import PiffPsf as LegacyPiffPsf
+    Parameters
+    ----------
+    legacy_psf
+        Legacy PSF object.
+    bounds
+        The region where this PSF model is valid.
+    """
+    return cls(impl=legacy_psf._piffResult, bounds=bounds, stamp_size=int(legacy_psf.width))
 
-        return LegacyPiffPsf(self._stamp_size, self._stamp_size, self._impl)
+
+def piff_psf_to_legacy(self: PiffWrapper) -> LegacyPiffPsf:  # numpydoc ignore=PR01
+    """Convert to a legacy `lsst.meas.extensions.piff.piffPsf`."""
+    from lsst.meas.extensions.piff.piffPsf import PiffPsf as LegacyPiffPsf
+
+    return LegacyPiffPsf(self._stamp_size, self._stamp_size, self._impl)

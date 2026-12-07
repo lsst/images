@@ -22,9 +22,10 @@ from typing import TYPE_CHECKING, Any, final
 
 import numpy as np
 import pydantic
+from tadpl import YX, Box
+from tadpl.serialization import InlineArray
 
-from .._geom import YX, Box
-from ..serialization import InlineArray
+from .._legacy_methods._geom import box_from_legacy, box_to_legacy
 
 if TYPE_CHECKING:
     try:
@@ -210,15 +211,15 @@ class AmplifierRawGeometry(pydantic.BaseModel):
         legacy_prescan_bbox = legacy_amplifier.getRawPrescanBBox()
         x_offset, y_offset = legacy_amplifier.getRawXYOffset()
         return AmplifierRawGeometry(
-            bbox=Box.from_legacy(legacy_amplifier.getRawBBox()),
-            data_bbox=Box.from_legacy(legacy_amplifier.getRawDataBBox()),
+            bbox=box_from_legacy(legacy_amplifier.getRawBBox()),
+            data_bbox=box_from_legacy(legacy_amplifier.getRawDataBBox()),
             flip_x=legacy_amplifier.getRawFlipX(),
             flip_y=legacy_amplifier.getRawFlipY(),
             x_offset=x_offset,
             y_offset=y_offset,
-            serial_overscan_bbox=Box.from_legacy(legacy_amplifier.getRawSerialOverscanBBox()),
-            parallel_overscan_bbox=Box.from_legacy(legacy_amplifier.getRawParallelOverscanBBox()),
-            prescan_bbox=(None if legacy_prescan_bbox.isEmpty() else Box.from_legacy(legacy_prescan_bbox)),
+            serial_overscan_bbox=box_from_legacy(legacy_amplifier.getRawSerialOverscanBBox()),
+            parallel_overscan_bbox=box_from_legacy(legacy_amplifier.getRawParallelOverscanBBox()),
+            prescan_bbox=(None if legacy_prescan_bbox.isEmpty() else box_from_legacy(legacy_prescan_bbox)),
             readout_corner=ReadoutCorner.from_legacy(legacy_amplifier.getReadoutCorner()),
         )
 
@@ -323,7 +324,7 @@ class Amplifier(pydantic.BaseModel, ser_json_inf_nan="constants"):
 
         builder = LegacyAmplifier.Builder()
         builder.setName(self.name)
-        builder.setBBox(self.bbox.to_legacy())
+        builder.setBBox(box_to_legacy(self.bbox))
         if is_raw_assembled:
             if (raw_geom := self.assembled_raw_geometry) is None:
                 raise ValueError(
@@ -338,17 +339,17 @@ class Amplifier(pydantic.BaseModel, ser_json_inf_nan="constants"):
         # attached to (which might be a raw), not the final trimmed image
         # (despite the docs, until a change on this ticket).
         builder.setReadoutCorner(raw_geom.readout_corner.to_legacy())
-        builder.setRawBBox(raw_geom.bbox.to_legacy())
-        builder.setRawDataBBox(raw_geom.data_bbox.to_legacy())
+        builder.setRawBBox(box_to_legacy(raw_geom.bbox))
+        builder.setRawDataBBox(box_to_legacy(raw_geom.data_bbox))
         builder.setRawFlipX(raw_geom.flip_x)
         builder.setRawFlipY(raw_geom.flip_y)
         builder.setRawXYOffset(Extent2I(raw_geom.x_offset, raw_geom.y_offset))
-        builder.setRawSerialOverscanBBox(raw_geom.serial_overscan_bbox.to_legacy())
-        builder.setRawParallelOverscanBBox(raw_geom.parallel_overscan_bbox.to_legacy())
+        builder.setRawSerialOverscanBBox(box_to_legacy(raw_geom.serial_overscan_bbox))
+        builder.setRawParallelOverscanBBox(box_to_legacy(raw_geom.parallel_overscan_bbox))
         # An amplifier with no prescan region keeps the builder's own default,
         # the empty box afw uses to spell that.
         if raw_geom.prescan_bbox is not None:
-            builder.setRawPrescanBBox(raw_geom.prescan_bbox.to_legacy())
+            builder.setRawPrescanBBox(box_to_legacy(raw_geom.prescan_bbox))
         if self.nominal_calibrations is not None:
             builder.setGain(self.nominal_calibrations.gain)
             builder.setReadNoise(self.nominal_calibrations.read_noise)
@@ -375,7 +376,7 @@ class Amplifier(pydantic.BaseModel, ser_json_inf_nan="constants"):
         readout_corner = raw_geometry.readout_corner.apply_flips(y=raw_geometry.flip_y, x=raw_geometry.flip_x)
         return Amplifier(
             name=legacy_amplifier.getName(),
-            bbox=Box.from_legacy(legacy_amplifier.getBBox()),
+            bbox=box_from_legacy(legacy_amplifier.getBBox()),
             readout_corner=readout_corner,
             assembled_raw_geometry=raw_geometry if is_raw_assembled else None,
             unassembled_raw_geometry=raw_geometry if not is_raw_assembled else None,

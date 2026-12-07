@@ -259,7 +259,7 @@ def find_dataset_or_raise(
     return ref
 
 
-@click.group("extract_test_data")
+@click.group("extract-test-data")
 def extract_test_data() -> None:
     """Extract test fixtures from a Rubin data repository."""
 
