@@ -36,9 +36,6 @@ from tadpl.serialization import (
     TableModel,
 )
 
-from .._legacy_methods._cell_grid import cell_grid_to_legacy, cell_ij_to_legacy
-from .._legacy_methods._geom import to_legacy_float_point
-
 if TYPE_CHECKING:
     try:
         from lsst.afw.math import BoundedField as LegacyBoundedField
@@ -189,7 +186,7 @@ class CellField(BaseField):
         for cell_index in bounds.cell_indices():
             array_index = cell_index - bounds.subgrid_start
             try:
-                value = legacy.gc[cell_ij_to_legacy(cell_index)]
+                value = legacy.gc[cell_index.to_legacy()]
             except KeyError:
                 value = np.nan
                 new_missing.add(cell_index)
@@ -212,10 +209,10 @@ class CellField(BaseField):
         """
         from lsst.cell_coadds import GridContainer, StitchedApertureCorrection
 
-        grid = cell_grid_to_legacy(self.bounds.grid)
+        grid = self.bounds.grid.to_legacy()
         gc = GridContainer[float](grid.shape)
         for cell_index in self.bounds.cell_indices():
-            gc[cell_ij_to_legacy(cell_index)] = self.value_in_cell(cell_index)
+            gc[cell_index.to_legacy()] = self.value_in_cell(cell_index)
         return StitchedApertureCorrection(grid, gc)
 
     @staticmethod
@@ -270,14 +267,14 @@ class CellField(BaseField):
         for cell_index in bounds.cell_indices():
             cell_bbox = bounds.grid.bbox_of(cell_index)
             try:
-                value = legacy.evaluate(to_legacy_float_point(cell_bbox.center))
+                value = legacy.evaluate(cell_bbox.center.to_legacy_float_point())
             except DomainError:
                 value = np.nan
             if not usable(value):
                 corner_values: list[float] = []
                 for corner in cell_bbox.boundary():
                     try:
-                        corner_value = legacy.evaluate(to_legacy_float_point(corner))
+                        corner_value = legacy.evaluate(corner.to_legacy_float_point())
                     except DomainError:
                         continue
                     if not usable(corner_value):

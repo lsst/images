@@ -148,7 +148,7 @@ def _read_legacy(
     if legacy_type == "cell_coadd":
         from lsst.cell_coadds import MultipleCellCoadd
 
-        from .._legacy_methods._mask import get_legacy_deep_coadd_mask_planes
+        from .. import get_legacy_deep_coadd_mask_planes
         from ..cells import CellCoadd
 
         legacy = MultipleCellCoadd.read_fits(input)

@@ -23,11 +23,10 @@ import click
 import fsspec
 import numpy as np
 from astro_metadata_translator import ObservationInfo
-from tadpl import YX, BackgroundMap, Box
+from tadpl import YX, BackgroundMap, Box, get_legacy_difference_image_mask_planes
 from tadpl.convolution_kernels import ConvolutionKernel
 
 from .. import DifferenceImage, DifferenceImageTemplateInfo, VisitImage, obs_info_from_legacy
-from .._legacy_methods._mask import get_legacy_difference_image_mask_planes
 from ..cells import CellCoadd
 from . import (
     assert_obs_metadata_fields_equal,

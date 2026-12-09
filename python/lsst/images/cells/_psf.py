@@ -31,10 +31,6 @@ from tadpl.serialization import (
 )
 from tadpl.utils import round_half_up
 
-from .._legacy_methods._cell_grid import cell_grid_from_legacy, cell_grid_to_legacy, cell_ij_to_legacy
-from .._legacy_methods._geom import box_from_legacy, to_legacy_float_point
-from .._legacy_methods._image import image_from_legacy, image_to_legacy
-
 if TYPE_CHECKING:
     try:
         from lsst.afw.detection import Psf as LegacyPsf
@@ -149,15 +145,15 @@ class CellPointSpreadFunction(PointSpreadFunction):
         dy = y - iy
         kernel_image = self.compute_kernel_image(x=x, y=y)
         if dx != 0 or dy != 0:
-            legacy_result = offsetImage(image_to_legacy(kernel_image), dx, dy, self._resampling_kernel, 5)
+            legacy_result = offsetImage(kernel_image.to_legacy(), dx, dy, self._resampling_kernel, 5)
         else:
             # This branch is equal to the other up to round-off error, but it's
             # convenient nonetheless because it maintains exact compatibility
             # with the legacy implementation, where the caching mechanism
             # causes the offsetImage call to be skipped.
-            legacy_result = image_to_legacy(kernel_image)
+            legacy_result = kernel_image.to_legacy()
         legacy_result.setXY0(Point2I(legacy_result.getX0() + ix, legacy_result.getY0() + iy))
-        return image_from_legacy(legacy_result)
+        return Image.from_legacy(legacy_result)
 
     def compute_stellar_bbox(self, *, x: float, y: float) -> Box:
         # This is obviously inefficient, but it's what afw does, and hence the
@@ -176,14 +172,14 @@ class CellPointSpreadFunction(PointSpreadFunction):
         # compatibility; we always generate our own bounds.
         from lsst.geom import Box2I
 
-        grid = cell_grid_from_legacy(legacy_psf.grid)
+        grid = CellGrid.from_legacy(legacy_psf.grid)
         # Start with bounds that cover the entire grid.
         bounds = CellGridBounds(grid=grid, bbox=grid.bbox)
         # Shrink bounds to just the bbox where we have data.
         legacy_bbox = Box2I()
         for legacy_index in legacy_psf.images.keys():
             legacy_bbox.include(legacy_psf.grid.bbox_of(legacy_index))
-        bounds = bounds[box_from_legacy(legacy_bbox)]
+        bounds = bounds[Box.from_legacy(legacy_bbox)]
         # Allocate and populate the array.
         psf_image_size_y, psf_image_size_x = legacy_psf.images.arbitrary.array.shape
         array = np.zeros(
@@ -192,7 +188,7 @@ class CellPointSpreadFunction(PointSpreadFunction):
         )
         missing: set[CellIJ] = set()
         for cell_index in bounds.cell_indices():
-            legacy_index = cell_ij_to_legacy(cell_index)
+            legacy_index = cell_index.to_legacy()
             array_index = cell_index - bounds.subgrid_start
             if legacy_index in legacy_psf.images:
                 array[array_index.i, array_index.j] = legacy_psf.images[legacy_index].array
@@ -209,10 +205,10 @@ class CellPointSpreadFunction(PointSpreadFunction):
         from lsst.cell_coadds import GridContainer as LegacyGridContainer
         from lsst.cell_coadds import StitchedPsf as LegacyStitchedPsf
 
-        grid = cell_grid_to_legacy(self.grid)
+        grid = self.grid.to_legacy()
         gc = LegacyGridContainer[LegacyImageD](grid.shape)
         for cell_index in self.bounds.cell_indices():
-            gc[cell_ij_to_legacy(cell_index)] = image_to_legacy(self[cell_index])
+            gc[cell_index.to_legacy()] = self[cell_index].to_legacy()
         return LegacyStitchedPsf(gc, grid)
 
     @staticmethod
@@ -240,7 +236,7 @@ class CellPointSpreadFunction(PointSpreadFunction):
 
         def append_stamp_at(cell_index: CellIJ, point: XY[float] | YX[int]) -> bool:
             try:
-                stamp = image_from_legacy(legacy.computeKernelImage(to_legacy_float_point(point)))
+                stamp = Image.from_legacy(legacy.computeKernelImage(point.to_legacy_float_point()))
                 stamps.setdefault(cell_index, []).append(stamp)
                 x_intervals.append(stamp.bbox.x)
                 y_intervals.append(stamp.bbox.y)

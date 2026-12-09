@@ -9,12 +9,7 @@
 # Use of this source code is governed by a 3-clause BSD-style
 # license that can be found in the LICENSE file.
 
-"""Helpers for reading FITS files written by `lsst.afw`.
-
-The FITS archive format and its implementation are in `tadpl.fits`.
-"""
-
-from .._legacy_methods.fits._common import parse_legacy_bunit, strip_legacy_exposure_cards
+"""The FITS archives, as defined in `tadpl.fits`."""
 
 # The names of the tadpl module are part of the interface of this one.
 from tadpl.fits import *

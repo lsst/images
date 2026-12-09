@@ -25,10 +25,6 @@ from tadpl.cells import CellGridBounds, CellIJ
 from tadpl.describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField
 from tadpl.serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive, TableModel
 
-from .._legacy_methods._geom import box_from_legacy
-from .._legacy_methods._polygon import polygon_from_legacy
-from .._legacy_methods._transforms._sky_projection import sky_projection_from_legacy
-
 if TYPE_CHECKING:
     try:
         from lsst.afw.geom import Polygon as LegacyPolygon
@@ -327,7 +323,7 @@ class CoaddProvenance(DescribableMixin):
             inputs["detector"][n] = legacy_identifiers.detector
             inputs["physical_filter"][n] = legacy_identifiers.physical_filter
             inputs["day_obs"][n] = legacy_identifiers.day_obs
-            inputs["polygon"][n] = polygon_from_legacy(legacy_polygon)
+            inputs["polygon"][n] = Polygon.from_legacy(legacy_polygon)
         n_contributions = 0
         for legacy_cell in legacy_cell_coadd.cells.values():
             n_contributions += len(legacy_cell.inputs)
@@ -437,10 +433,10 @@ class CoaddProvenance(DescribableMixin):
         for ccd_record in ccd_catalog:
             visit_id = ccd_record.get("visit")
             detector_id = ccd_record.get("ccd")
-            detector_region: Region = Polygon.from_box(box_from_legacy(ccd_record.getBBox()))
+            detector_region: Region = Polygon.from_box(Box.from_legacy(ccd_record.getBBox()))
             if (legacy_polygon := ccd_record.getValidPolygon()) is not None:
-                detector_region = detector_region.intersection(polygon_from_legacy(legacy_polygon))
-            detector_proj = sky_projection_from_legacy(ccd_record.getWcs(), GeneralFrame(unit=u.pix))
+                detector_region = detector_region.intersection(Polygon.from_legacy(legacy_polygon))
+            detector_proj = SkyProjection.from_legacy(ccd_record.getWcs(), GeneralFrame(unit=u.pix))
             detector_to_coadd = detector_proj.pixel_to_sky_transform.then(
                 sky_projection.sky_to_pixel_transform
             )

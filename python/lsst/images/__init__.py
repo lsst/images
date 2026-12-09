@@ -9,16 +9,8 @@
 # Use of this source code is governed by a 3-clause BSD-style
 # license that can be found in the LICENSE file.
 
-from . import _legacy_methods, convolution_kernels, describe, fields, fits, serialization, utils
+from . import convolution_kernels, describe, fields, fits, serialization, utils
 from ._difference_image import *
-from ._legacy_methods._mask import (
-    get_legacy_deep_coadd_mask_planes,
-    get_legacy_difference_image_mask_planes,
-    get_legacy_non_cell_coadd_mask_planes,
-    get_legacy_optional_mask_planes,
-    get_legacy_template_mask_planes,
-    get_legacy_visit_image_mask_planes,
-)
 from ._obs_info_from_legacy import *
 from ._observation_summary_stats import *
 from ._visit_image import *
@@ -84,4 +76,10 @@ from tadpl import (
     TransformSerializationModel,
     XY,
     YX,
+    get_legacy_deep_coadd_mask_planes,
+    get_legacy_difference_image_mask_planes,
+    get_legacy_non_cell_coadd_mask_planes,
+    get_legacy_optional_mask_planes,
+    get_legacy_template_mask_planes,
+    get_legacy_visit_image_mask_planes,
 )

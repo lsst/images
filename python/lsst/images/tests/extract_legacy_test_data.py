@@ -18,12 +18,10 @@ from typing import TYPE_CHECKING, Any
 
 import click
 import numpy as np
+from tadpl.tests import DP2_COADD_DATA_ID, DP2_COADD_MISSING_CELL, DP2_VISIT_DETECTOR_DATA_ID
 
 if TYPE_CHECKING:
     from lsst.daf.butler import Butler, DatasetRef
-
-
-from ._data_ids import DP2_COADD_DATA_ID, DP2_COADD_MISSING_CELL, DP2_VISIT_DETECTOR_DATA_ID
 
 
 def extract_exposure(

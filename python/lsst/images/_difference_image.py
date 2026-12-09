@@ -42,6 +42,8 @@ from tadpl import (
     Polygon,
     SkyProjection,
     TractFrame,
+    Transform,
+    get_legacy_difference_image_mask_planes,
 )
 from tadpl.convolution_kernels import ConvolutionKernel, ConvolutionKernelSerializationModel
 from tadpl.describe import DescribeOptions, FieldRole, Report, ReportField, ReportTable
@@ -55,9 +57,6 @@ from tadpl.serialization import (
     OutputArchive,
 )
 
-from ._legacy_methods._geom import box_from_legacy, to_legacy_float_point
-from ._legacy_methods._mask import get_legacy_difference_image_mask_planes
-from ._legacy_methods._transforms._transform import transform_from_legacy
 from ._observation_summary_stats import ObservationSummaryStats
 from ._visit_image import VisitImage, VisitImageSerializationModel
 from .aperture_corrections import ApertureCorrectionMap
@@ -368,7 +367,7 @@ class DifferenceImage(VisitImage):
         return DifferenceImageSerializationModel[pointer_type]  # type: ignore
 
     @staticmethod
-    def from_legacy(
+    def from_legacy(  # type: ignore[override]
         legacy: LegacyExposure,
         *,
         exposure_record: DimensionRecord | None,
@@ -395,7 +394,7 @@ class DifferenceImage(VisitImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),
-            `get_legacy_difference_image_mask_planes` is used.
+            `~tadpl.get_legacy_difference_image_mask_planes` is used.
         """
         if plane_map is None:
             plane_map = get_legacy_difference_image_mask_planes()
@@ -420,14 +419,14 @@ class DifferenceImage(VisitImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),
-            `get_legacy_difference_image_mask_planes` is used.
+            `~tadpl.get_legacy_difference_image_mask_planes` is used.
         """
         if plane_map is None:
             plane_map = get_legacy_difference_image_mask_planes()
         return super().to_legacy(copy=copy, plane_map=plane_map)
 
     @staticmethod
-    def read_legacy(
+    def read_legacy(  # type: ignore[override]
         filename: str,
         *,
         exposure_record: DimensionRecord | None,
@@ -473,7 +472,7 @@ class DifferenceImage(VisitImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),
-            `get_legacy_difference_image_mask_planes` is used.
+            `~tadpl.get_legacy_difference_image_mask_planes` is used.
         component
             A component to read instead of the full image.
         """
@@ -695,7 +694,7 @@ class DifferenceImageTemplateInfo(pydantic.BaseModel, ser_json_inf_nan="constant
             tract = legacy_template_psf.getTract(n)
             patch = legacy_template_psf.getPatch(n)
             dataset_id, dataset_run = butler_info[tract, patch]
-            patch_bbox = box_from_legacy(legacy_template_psf.getBBox(n))
+            patch_bbox = Box.from_legacy(legacy_template_psf.getBBox(n))
             coadd_frame = TractFrame(
                 skymap=skymap,
                 tract=tract,
@@ -705,7 +704,7 @@ class DifferenceImageTemplateInfo(pydantic.BaseModel, ser_json_inf_nan="constant
                 # argument).
                 bbox=patch_bbox,
             )
-            detector_to_coadd = transform_from_legacy(
+            detector_to_coadd = Transform.from_legacy(
                 makeWcsPairTransform(
                     # CoaddPsf method names did not anticipate being used for
                     # detector-level templates, so this is confusing:
@@ -748,7 +747,7 @@ class DifferenceImageTemplateInfo(pydantic.BaseModel, ser_json_inf_nan="constant
                     )
                 continue
             try:
-                psf_shape = legacy_template_psf.computeShape(to_legacy_float_point(bounds.centroid))
+                psf_shape = legacy_template_psf.computeShape(bounds.centroid.to_legacy_float_point())
             except Exception:
                 if log is not None:
                     log.exception(

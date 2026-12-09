@@ -58,10 +58,6 @@ cell_coadd = "lsst.images.tests._minify_for_fixtures:_subset_cell_coadd"
 difference_image = "lsst.images.tests._minify_for_fixtures:_subset_difference_image"
 visit_image = "lsst.images.tests._minify_for_fixtures:_subset_visit_image"
 
-# Lets the butler formatter accept an lsst.geom.Box2I as a bbox parameter.
-[project.entry-points."tadpl.parameter_coercers"]
-bbox = "lsst.images._legacy_methods._geom:coerce_legacy_bbox"
-
 # Commands added to tadpl-admin.
 [project.entry-points."tadpl.cli"]
 lsst-images = "lsst.images.cli._commands:get_commands"

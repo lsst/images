@@ -42,11 +42,18 @@ from tadpl import (
     SkyProjection,
     SkyProjectionAstropyView,
     SkyProjectionSerializationModel,
+    get_legacy_visit_image_mask_planes,
 )
 from tadpl._concrete_bounds import BoundsSerializationModel
 from tadpl.describe import DescribeOptions, FieldRole, Report, ReportField
-from tadpl.fields import Field, FieldSerializationModel, compute_unit_conversion_scaling
-from tadpl.fits import FitsOpaqueMetadata
+from tadpl.fields import (
+    BaseField,
+    Field,
+    FieldSerializationModel,
+    compute_unit_conversion_scaling,
+    field_from_legacy_photo_calib,
+)
+from tadpl.fits import FitsOpaqueMetadata, parse_legacy_bunit
 from tadpl.psfs import (
     GaussianPointSpreadFunction,
     GaussianPSFSerializationModel,
@@ -63,25 +70,6 @@ from tadpl.serialization import (
 )
 from tadpl.utils import is_none
 
-from ._legacy_methods._dispatch import to_legacy
-from ._legacy_methods._geom import box_from_legacy
-from ._legacy_methods._mask import get_legacy_visit_image_mask_planes
-from ._legacy_methods._masked_image import (
-    fill_legacy_metadata,
-    masked_image_from_legacy,
-    masked_image_read_legacy_hdus,
-    masked_image_to_legacy,
-)
-from ._legacy_methods._polygon import polygon_from_legacy, polygon_to_legacy
-from ._legacy_methods._transforms._sky_projection import sky_projection_from_legacy, sky_projection_to_legacy
-from ._legacy_methods.fields._base import field_to_legacy_photo_calib, make_legacy_photo_calib
-from ._legacy_methods.fields._concrete import field_from_legacy_photo_calib
-from ._legacy_methods.fits._common import (
-    extract_legacy_primary_header,
-    get_instrumental_unit,
-    parse_legacy_bunit,
-)
-from ._legacy_methods.psfs._base import psf_from_legacy
 from ._obs_info_from_legacy import obs_info_from_legacy
 from ._observation_summary_stats import ObservationSummaryStats
 from .aperture_corrections import (
@@ -681,7 +669,7 @@ class VisitImage(MaskedImage):
         return VisitImageSerializationModel[pointer_type]  # type: ignore
 
     @staticmethod
-    def from_legacy(
+    def from_legacy(  # type: ignore[override]
         legacy: LegacyExposure,
         *,
         exposure_record: DimensionRecord | None,
@@ -708,7 +696,7 @@ class VisitImage(MaskedImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default)
-            `get_legacy_visit_image_mask_planes` is used.
+            `~tadpl.get_legacy_visit_image_mask_planes` is used.
         """
         from lsst.afw.image import setVisitInfoMetadata
         from lsst.daf.base import PropertyList
@@ -721,7 +709,7 @@ class VisitImage(MaskedImage):
         legacy_detector = legacy.getDetector()
         if legacy_detector is None:
             raise ValueError("Exposure does not have a Detector.")
-        detector_bbox = box_from_legacy(legacy_detector.getBBox())
+        detector_bbox = Box.from_legacy(legacy_detector.getBBox())
         visit_info = legacy.info.getVisitInfo()
         if visit_info is None:
             raise ValueError("Exposure does not have a VisitInfo.")
@@ -750,8 +738,8 @@ class VisitImage(MaskedImage):
             instrument = visit_info.getInstrumentLabel()
             visit = visit_info.getId()
         opaque_fits_metadata = FitsOpaqueMetadata()
-        metadata = extract_legacy_primary_header(opaque_fits_metadata, primary_header)
-        instrumental_unit = get_instrumental_unit(opaque_fits_metadata) or astropy.units.electron
+        metadata = opaque_fits_metadata.extract_legacy_primary_header(primary_header)
+        instrumental_unit = opaque_fits_metadata.get_instrumental_unit() or astropy.units.electron
         hdr_unit: astropy.units.UnitBase | None = None
         if hdr_unit_str := md.get("BUNIT"):
             hdr_unit = parse_legacy_bunit(hdr_unit_str, instrumental_unit=instrumental_unit)
@@ -759,7 +747,7 @@ class VisitImage(MaskedImage):
             unit = hdr_unit
         elif hdr_unit is not None and hdr_unit != unit:
             raise ValueError(f"BUNIT value {hdr_unit} disagrees with given unit {unit}.")
-        sky_projection = sky_projection_from_legacy(
+        sky_projection = SkyProjection.from_legacy(
             legacy_wcs,
             DetectorFrame(
                 instrument=instrument,
@@ -771,8 +759,8 @@ class VisitImage(MaskedImage):
         legacy_psf = legacy.getPsf()
         if legacy_psf is None:
             raise ValueError("Exposure file does not have a Psf.")
-        psf = psf_from_legacy(legacy_psf, bounds=detector_bbox)
-        masked_image = masked_image_from_legacy(legacy.getMaskedImage(), unit=unit, plane_map=plane_map)
+        psf = PointSpreadFunction.from_legacy(legacy_psf, bounds=detector_bbox)
+        masked_image = MaskedImage.from_legacy(legacy.getMaskedImage(), unit=unit, plane_map=plane_map)
         legacy_summary_stats = legacy.info.getSummaryStats()
         legacy_ap_corr_map = legacy.info.getApCorrMap()
         legacy_polygon = legacy.info.getValidPolygon()
@@ -800,7 +788,7 @@ class VisitImage(MaskedImage):
                 if legacy_ap_corr_map is not None
                 else None
             ),
-            bounds=polygon_from_legacy(legacy_polygon) if legacy_polygon is not None else None,
+            bounds=Polygon.from_legacy(legacy_polygon) if legacy_polygon is not None else None,
             photometric_scaling=(
                 field_from_legacy_photo_calib(
                     legacy_photo_calib, bounds=detector_bbox, instrumental_unit=instrumental_unit
@@ -830,7 +818,7 @@ class VisitImage(MaskedImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),
-            `get_legacy_visit_image_mask_planes` is used.
+            `~tadpl.get_legacy_visit_image_mask_planes` is used.
         """
         from lsst.afw.image import Exposure as LegacyExposure
         from lsst.afw.image import FilterLabel as LegacyFilterLabel
@@ -838,24 +826,24 @@ class VisitImage(MaskedImage):
 
         if plane_map is None:
             plane_map = get_legacy_visit_image_mask_planes()
-        legacy_masked_image = masked_image_to_legacy(self, copy=copy, plane_map=plane_map)
+        legacy_masked_image = super().to_legacy(copy=copy, plane_map=plane_map)
         result = LegacyExposure(legacy_masked_image, dtype=self.image.array.dtype)
         result_info = result.info
         result_info.setId(self._metadata.get("id"))
-        result_info.setWcs(sky_projection_to_legacy(self.sky_projection))
+        result_info.setWcs(self.sky_projection.to_legacy())
         result_info.setDetector(self.detector.to_legacy())
         result_info.setFilter(LegacyFilterLabel.fromBandPhysical(self.band, self.obs_info.physical_filter))
         if self._photometric_scaling is not None:
-            result_info.setPhotoCalib(field_to_legacy_photo_calib(self._photometric_scaling, self.unit))
+            result_info.setPhotoCalib(self._photometric_scaling.to_legacy_photo_calib(self.unit))
         else:
-            result_info.setPhotoCalib(make_legacy_photo_calib(self.unit))
-        fill_legacy_metadata(self, result_info.getMetadata())
+            result_info.setPhotoCalib(BaseField.make_legacy_photo_calib(self.unit))
+        self._fill_legacy_metadata(result_info.getMetadata())
         if isinstance(self._psf, LegacyPointSpreadFunction):
             result_info.setPsf(self._psf.legacy_psf)
         elif isinstance(self._psf, PiffWrapper | GaussianPointSpreadFunction):
-            result_info.setPsf(to_legacy(self._psf))
+            result_info.setPsf(self._psf.to_legacy())
         if isinstance(self.bounds, Polygon):
-            result_info.setValidPolygon(polygon_to_legacy(self.bounds))
+            result_info.setValidPolygon(self.bounds.to_legacy())
         if self.aperture_corrections:
             result_info.setApCorrMap(aperture_corrections_to_legacy(self.aperture_corrections))
         result_info.setVisitInfo(MakeRawVisitInfoViaObsInfo.observationInfo2visitInfo(self.obs_info))
@@ -863,7 +851,7 @@ class VisitImage(MaskedImage):
         return result
 
     @staticmethod
-    def read_legacy(
+    def read_legacy(  # type: ignore[override]
         filename: str,
         *,
         exposure_record: DimensionRecord | None,
@@ -909,7 +897,7 @@ class VisitImage(MaskedImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default)
-            `get_legacy_visit_image_mask_planes` is used.
+            `~tadpl.get_legacy_visit_image_mask_planes` is used.
         component
             A component to read instead of the full image.
         """
@@ -917,18 +905,18 @@ class VisitImage(MaskedImage):
 
         reader = ExposureFitsReader(filename)
         if component == "bbox":
-            return box_from_legacy(reader.readBBox())
+            return Box.from_legacy(reader.readBBox())
         if component == "bounds":
-            bbox = box_from_legacy(reader.readBBox())
+            bbox = Box.from_legacy(reader.readBBox())
             if (legacy_polygon := reader.readValidPolygon()) is None:
                 return bbox
             # Clip to the image, as the VisitImage constructor does.
-            bounds = polygon_from_legacy(legacy_polygon)
+            bounds = Polygon.from_legacy(legacy_polygon)
             return bounds if bbox.contains(bounds.bbox) else bounds.intersection(bbox)
         legacy_detector = reader.readDetector()
         if legacy_detector is None:
             raise ValueError(f"Exposure file {filename!r} does not have a Detector.")
-        detector_bbox = box_from_legacy(legacy_detector.getBBox())
+        detector_bbox = Box.from_legacy(legacy_detector.getBBox())
         legacy_wcs = None
         if component in (None, "image", "mask", "variance", "sky_projection"):
             legacy_wcs = reader.readWcs()
@@ -946,7 +934,7 @@ class VisitImage(MaskedImage):
             legacy_psf = reader.readPsf()
             if legacy_psf is None:
                 raise ValueError(f"Exposure file {filename!r} does not have a Psf.")
-            psf = psf_from_legacy(legacy_psf, bounds=detector_bbox)
+            psf = PointSpreadFunction.from_legacy(legacy_psf, bounds=detector_bbox)
             if component == "psf":
                 return psf
         aperture_corrections: ApertureCorrectionMap = {}
@@ -995,14 +983,14 @@ class VisitImage(MaskedImage):
                 return obs_info
             opaque_metadata = FitsOpaqueMetadata()
             # This extraction is destructive, so we need to be sure to pass
-            # this opaque_metadata down to masked_image_read_legacy_hdus
+            # this opaque_metadata down to MaskedImage._read_legacy_hdus
             # so it doesn't try to extract it again.
-            metadata = extract_legacy_primary_header(opaque_metadata, primary_header)
+            metadata = opaque_metadata.extract_legacy_primary_header(primary_header)
             if component == "unit":
                 if (fits_unit := hdu_list[1].header.get("BUNIT")) is None:
                     return None
-                return parse_legacy_bunit(fits_unit, get_instrumental_unit(opaque_metadata))
-            if (instrumental_unit := get_instrumental_unit(opaque_metadata)) is None:
+                return parse_legacy_bunit(fits_unit, opaque_metadata.get_instrumental_unit())
+            if (instrumental_unit := opaque_metadata.get_instrumental_unit()) is None:
                 instrumental_unit = astropy.units.electron
             photometric_scaling: Field | None = None
             if component in (None, "photometric_scaling"):
@@ -1022,7 +1010,7 @@ class VisitImage(MaskedImage):
                 if component == "detector":
                     return detector
             assert component != "detector", "MyPy can't work this out from the above."
-            sky_projection = sky_projection_from_legacy(
+            sky_projection = SkyProjection.from_legacy(
                 legacy_wcs,
                 DetectorFrame(
                     instrument=instrument,
@@ -1035,7 +1023,7 @@ class VisitImage(MaskedImage):
                 return sky_projection
             if plane_map is None:
                 plane_map = get_legacy_visit_image_mask_planes()
-            from_masked_image = masked_image_read_legacy_hdus(
+            from_masked_image = MaskedImage._read_legacy_hdus(
                 hdu_list,
                 filename,
                 opaque_metadata=opaque_metadata,
@@ -1058,7 +1046,7 @@ class VisitImage(MaskedImage):
             obs_info=obs_info,
             summary_stats=summary_stats,
             aperture_corrections=aperture_corrections,
-            bounds=polygon_from_legacy(legacy_polygon) if legacy_polygon is not None else None,
+            bounds=Polygon.from_legacy(legacy_polygon) if legacy_polygon is not None else None,
             photometric_scaling=photometric_scaling,
             band=filter_label.bandLabel,
             metadata=metadata,

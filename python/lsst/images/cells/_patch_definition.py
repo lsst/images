@@ -19,8 +19,6 @@ import pydantic
 from tadpl import YX, Box, SerializableYX
 from tadpl.cells import CellGrid
 
-from .._legacy_methods._geom import box_from_legacy
-
 if TYPE_CHECKING:
     try:
         from lsst.skymap import PatchInfo as LegacyPatchInfo
@@ -59,12 +57,12 @@ class PatchDefinition(pydantic.BaseModel, frozen=True):
         index = patch_info.getIndex()
         cell_extent = patch_info.getCellInnerDimensions()
         cell_grid = CellGrid(
-            bbox=box_from_legacy(patch_info.getOuterBBox()),
+            bbox=Box.from_legacy(patch_info.getOuterBBox()),
             cell_shape=YX(y=cell_extent.y, x=cell_extent.x),
         )
         return PatchDefinition(
             id=patch_info.getSequentialIndex(),
             index=YX(y=index.y, x=index.x),
-            inner_bbox=box_from_legacy(patch_info.getInnerBBox()),
+            inner_bbox=Box.from_legacy(patch_info.getInnerBBox()),
             cells=cell_grid,
         )
