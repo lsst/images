@@ -41,16 +41,16 @@ dynamic = ["version"]
 # tadpl finds the class that reads a file from the name of its schema.
 [project.entry-points."tadpl.schemas"]
 aperture_correction_map = "lsst.images.aperture_corrections:ApertureCorrectionMapSerializationModel"
-camera_frame_set = "lsst.images.cameras._camera_frame_set:CameraFrameSetSerializationModel"
-cell_aperture_correction_map = "lsst.images.cells._aperture_corrections:CellApertureCorrectionMapSerializationModel"
-cell_coadd = "lsst.images.cells._coadd:CellCoaddSerializationModel"
-cell_psf = "lsst.images.cells._psf:CellPointSpreadFunctionSerializationModel"
-coadd_provenance = "lsst.images.cells._provenance:CoaddProvenanceSerializationModel"
-detector = "lsst.images.cameras._detector:DetectorSerializationModel"
-difference_image = "lsst.images._difference_image:DifferenceImageSerializationModel"
-observation_summary_stats = "lsst.images._observation_summary_stats:ObservationSummaryStats"
-psfex_psf = "lsst.images.psfs._legacy:PSFExSerializationModel"
-visit_image = "lsst.images._visit_image:VisitImageSerializationModel"
+camera_frame_set = "lsst.images.cameras:CameraFrameSetSerializationModel"
+cell_aperture_correction_map = "lsst.images.cells:CellApertureCorrectionMapSerializationModel"
+cell_coadd = "lsst.images.cells:CellCoaddSerializationModel"
+cell_psf = "lsst.images.cells:CellPointSpreadFunctionSerializationModel"
+coadd_provenance = "lsst.images.cells:CoaddProvenanceSerializationModel"
+detector = "lsst.images.cameras:DetectorSerializationModel"
+difference_image = "lsst.images:DifferenceImageSerializationModel"
+observation_summary_stats = "lsst.images:ObservationSummaryStats"
+psfex_psf = "lsst.images.psfs:PSFExSerializationModel"
+visit_image = "lsst.images:VisitImageSerializationModel"
 
 # Functions that cut an object read from a real file down to fixture size.
 [project.entry-points."tadpl.minifiers"]
