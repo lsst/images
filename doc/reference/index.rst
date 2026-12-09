@@ -11,9 +11,6 @@ Those names can still be imported from ``lsst.images``, but new code should impo
    core-api.rst
    cells.rst
    psfs.rst
-   fields.rst
    cameras.rst
    aperture_corrections.rst
-   fits.rst
-   afw-conversions.rst
    tests.rst

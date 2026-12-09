@@ -13,8 +13,7 @@ The images library is the home of the Python data structures used to represent R
 The data products are built from the general-purpose types of `tadpl <https://tadpl.lsst.io>`__, such as `tadpl.Image`, `tadpl.Mask`, `tadpl.MaskedImage` and `tadpl.SkyProjection`, and are stored with its `serialization framework <tadpl.serialization>` via a combination of FITS and JSON (with experimental support for HDF5/NDF).
 Those types and that framework were part of ``lsst.images`` until they became a package of their own, and they are documented there.
 
-``lsst.images`` is also the home of everything that converts to and from the types of `lsst.afw`, which has been used in previous Rubin Data Previews (and is still used almost exclusively in the Rubin pipelines).
-Importing it adds methods such as ``to_legacy`` and ``from_legacy`` to the classes that ``tadpl`` defines; see :ref:`afw-conversions` and :ref:`guide-for-afw-users`.
+The types of both packages have methods such as ``to_legacy`` and ``from_legacy`` that convert to and from the types of `lsst.afw`, which has been used in previous Rubin Data Previews (and is still used almost exclusively in the Rubin pipelines); see :ref:`guide-for-afw-users`.
 While the conversions depend on `lsst.afw` and other LSST Science Pipelines packages being importable, `lsst.images` does not, and it can be installed on its own:
 
 .. code:: sh

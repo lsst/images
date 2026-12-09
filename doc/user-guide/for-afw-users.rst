@@ -8,7 +8,7 @@ For `lsst.afw` Users
 The `lsst.images` and `tadpl` packages are heavily inspired by (and are intended to partially supersede) the `lsst.afw` and `lsst.geom` packages.
 The general-purpose types, such as images, masks, boxes and sky projections, are defined in `tadpl`, and the Rubin data products built from them are defined in `lsst.images`.
 Most of these types have a direct counterpart in `lsst.afw`, with bidirectional conversions between them (generally called ``to_legacy`` or ``from_legacy``, sometimes with additional suffixes).
-All of the conversions are part of `lsst.images`: importing it adds them as methods to the classes that `tadpl` defines, as described in :ref:`afw-conversions`.
+The conversions are methods of the types themselves, and they can only be used where `lsst.afw` and the rest of the LSST Science Pipelines can be imported.
 Despite these conceptual similarities, the interfaces are often quite different in detail, generally because this is an opportunity to make interface improvements that are now difficult to make in `lsst.afw` or `lsst.geom`.
 
 Geometry
@@ -184,10 +184,10 @@ Notes and Caveats
 - `Mask.from_legacy` and `Mask.to_legacy` take a ``plane_map`` from legacy plane name to `MaskPlane`.
   The ``get_legacy_*_mask_planes`` functions return the maps for standard data products, and conversions from legacy guess one when none is given:
 
-  - `~lsst.images.get_legacy_visit_image_mask_planes`
-  - `~lsst.images.get_legacy_difference_image_mask_planes`
-  - `~lsst.images.get_legacy_template_mask_planes`
-  - `~lsst.images.get_legacy_optional_mask_planes`
+  - `get_legacy_visit_image_mask_planes`
+  - `get_legacy_difference_image_mask_planes`
+  - `get_legacy_template_mask_planes`
+  - `get_legacy_optional_mask_planes`
 
 Attributes and Operations
 """""""""""""""""""""""""
@@ -424,25 +424,25 @@ BoundedFields and Backgrounds
      - Conversions
    * - `~lsst.afw.math.BoundedField`
      - `fields.BaseField`
-     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy <lsst.images.fields.field_from_legacy>`
+     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy`
    * - `~lsst.afw.math.ChebyshevBoundedField`
      - `fields.ChebyshevField`
-     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy <lsst.images.fields.field_from_legacy>`
+     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy`
    * - `~lsst.afw.math.ProductBoundedField`
      - `fields.ProductField`
-     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy <lsst.images.fields.field_from_legacy>`
+     - `~fields.BaseField.to_legacy` / `fields.field_from_legacy`
    * - `~lsst.afw.math.BackgroundMI` (interpolated)
      - `fields.SplineField`
-     - `fields.field_from_legacy_background <lsst.images.fields.field_from_legacy_background>`
+     - `fields.field_from_legacy_background`
    * - `~lsst.afw.math.BackgroundMI` (approximated)
      - `fields.ChebyshevField`
-     - `fields.field_from_legacy_background <lsst.images.fields.field_from_legacy_background>`
+     - `fields.field_from_legacy_background`
    * - `~lsst.afw.math.BackgroundList`
      - `fields.SumField`
-     - `fields.field_from_legacy_background <lsst.images.fields.field_from_legacy_background>`
+     - `fields.field_from_legacy_background`
    * - `~lsst.afw.image.PhotoCalib`
      - `fields.BaseField`
-     - `~fields.BaseField.to_legacy_photo_calib` / `fields.field_from_legacy_photo_calib <lsst.images.fields.field_from_legacy_photo_calib>`
+     - `~fields.BaseField.to_legacy_photo_calib` / `fields.field_from_legacy_photo_calib`
    * - `~lsst.cell_coadds.StitchedApertureCorrection` (``lsst.cell_coadds``)
      - `cells.CellField <lsst.images.cells.CellField>`
      - `~lsst.images.cells.CellField.to_legacy_aperture_correction` / `~lsst.images.cells.CellField.from_legacy_aperture_correction`
@@ -464,7 +464,7 @@ Notes and Caveats
 - `cells.CellField <lsst.images.cells.CellField>` is a true `fields.BaseField`, but it is not directly serializable (instead, a ``dict`` with `~lsst.images.cells.CellField` values is serialized all at once) and is hence not a member of the ``fields.Field`` type-union.
   `~lsst.cell_coadds.StitchedApertureCorrection` is likewise not a true `~lsst.afw.math.BoundedField`; it only acts like one well enough to apply aperture corrections.
 
-The `fields.field_from_legacy <lsst.images.fields.field_from_legacy>` and `fields.field_from_legacy_background <lsst.images.fields.field_from_legacy_background>` free functions can be used to convert from `lsst.afw` when the exact type is unknown.
+The `fields.field_from_legacy` and `fields.field_from_legacy_background` free functions can be used to convert from `lsst.afw` when the exact type is unknown.
 
 PSF Models
 ^^^^^^^^^^

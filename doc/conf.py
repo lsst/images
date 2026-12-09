@@ -5,21 +5,13 @@ This configuration only affects single-package Sphinx documenation builds.
 # ruff: noqa: F403, F405
 
 import re
-from collections import defaultdict
 from fnmatch import fnmatch
 from pathlib import Path
 
-import tadpl
-import tadpl.cells
-import tadpl.convolution_kernels
-import tadpl.fields
-import tadpl.fits
-import tadpl.psfs
 from documenteer.conf.guide import *
 from sphinx_automodapi.utils import find_mod_objs
 from tadpl.schema_docs import generate_schema_docs
 
-from lsst.images._legacy_methods._attach import _ATTACHED
 
 exclude_patterns.append("changes/*")
 
@@ -38,34 +30,6 @@ generate_schema_docs(
     extra_dir=_doc_dir / "_extra",
 )
 html_extra_path = ["_extra"]
-
-# The modules that tadpl documents its classes under, most general first.
-_TADPL_MODULES = (tadpl, tadpl.cells, tadpl.convolution_kernels, tadpl.fields, tadpl.fits, tadpl.psfs)
-
-
-def _write_afw_conversion_methods(path):
-    """Write the reference entries for the methods that importing
-    ``lsst.images`` adds to tadpl classes.
-
-    Each method is documented under the name tadpl documents its class by,
-    so that a link to the class and a link to the method agree.
-    """
-    methods = defaultdict(list)
-    for cls, name in _ATTACHED:
-        modules = [m.__name__ for m in _TADPL_MODULES if getattr(m, cls.__name__, None) is cls]
-        if not modules:
-            raise RuntimeError(f"{cls.__module__}.{cls.__qualname__} is not in a documented tadpl module.")
-        methods[modules[0], cls.__name__].append(name)
-    lines = []
-    for module_name, cls_name in sorted(methods):
-        title = f"{module_name}.{cls_name}"
-        lines += [title, "-" * len(title), "", f".. py:currentmodule:: {module_name}", ""]
-        for name in sorted(methods[module_name, cls_name]):
-            lines += [f".. automethod:: {title}.{name}", ""]
-    path.write_text("\n".join(lines))
-
-
-_write_afw_conversion_methods(_doc_dir / "reference" / "afw-conversions-methods.inc")
 
 # Pages that are really a wall of type-mapping tables need more horizontal
 # space, and the left sidebar isn't very useful for the only one of those we

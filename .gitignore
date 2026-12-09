@@ -25,4 +25,3 @@ pytest_session.txt
 # Generated schema documentation
 doc/schemas/
 doc/_extra/
-doc/reference/afw-conversions-methods.inc
