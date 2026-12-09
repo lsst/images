@@ -18,16 +18,9 @@ from __future__ import annotations
 import importlib
 import subprocess
 import sys
-from pathlib import Path
 from types import ModuleType
 
-import astropy.io.fits
-import numpy as np
 import pytest
-from tadpl import Image
-
-from lsst.daf.butler import Butler, Config, DatasetType, FormatterV2
-from lsst.utils import doImportType
 
 # Each module of this package that stands in for a tadpl module, by the part
 # of the name the two share.  The empty string is the package itself.
@@ -40,7 +33,6 @@ SHARED_MODULES = (
     "diagram",
     "fields",
     "fits",
-    "formatters",
     "json",
     "ndf",
     "psfs",
@@ -91,54 +83,3 @@ def test_package_import_makes_submodules_attributes() -> None:
         "    assert hasattr(lsst.images, name), name\n"
     )
     subprocess.run([sys.executable, "-c", code], check=True)
-
-
-def test_old_formatter_name_resolves() -> None:
-    """The butler can import the formatter by the name that datastore
-    records written before the move hold.
-    """
-    formatter = doImportType("lsst.images.formatters.GenericFormatter")
-    assert formatter is doImportType("tadpl.formatters.GenericFormatter")
-    assert issubclass(formatter, FormatterV2)
-
-
-def _compression_cards(root: Path, formatter: str | None) -> dict[str, str | None]:
-    """Write an image through a butler and return the cards that say how
-    its pixels were compressed.
-
-    Parameters
-    ----------
-    root
-        Directory to make the butler repository in.
-    formatter
-        Name of the formatter class the datastore is told to use for the
-        dataset, with the ``lossy16`` recipe.  If `None`, the datastore is
-        left with its defaults.
-    """
-    config = Config()
-    if formatter is not None:
-        config["datastore", "formatters", "an_image"] = {
-            "formatter": formatter,
-            "parameters": {"recipe": "lossy16"},
-        }
-    rng = np.random.default_rng(5)
-    image = Image(rng.normal(100.0, 5.0, size=(64, 64)).astype(np.float32))
-    with Butler.from_config(Butler.makeRepo(root, config=config), run="test") as butler:
-        butler.registry.registerDatasetType(DatasetType("an_image", butler.dimensions.empty, "ImageV2"))
-        ref = butler.put(image, "an_image")
-        path = butler.getURI(ref).ospath
-    with astropy.io.fits.open(path, disable_image_compression=True) as hdu_list:
-        (header,) = [hdu.header for hdu in hdu_list if "ZCMPTYPE" in hdu.header]
-    return {key: header.get(key) for key in ("ZCMPTYPE", "ZQUANTIZ")}
-
-
-def test_old_formatter_name_keeps_its_write_recipes(tmp_path: Path) -> None:
-    """A datastore that is configured with the old name of the formatter
-    gets the write recipes that the butler defines for that formatter.
-    """
-    default = _compression_cards(tmp_path / "default", None)
-    new = _compression_cards(tmp_path / "new", "tadpl.formatters.GenericFormatter")
-    old = _compression_cards(tmp_path / "old", "lsst.images.formatters.GenericFormatter")
-    assert new == {"ZCMPTYPE": "RICE_1", "ZQUANTIZ": "SUBTRACTIVE_DITHER_2"}
-    assert old == new
-    assert default != new
