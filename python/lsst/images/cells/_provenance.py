@@ -20,13 +20,10 @@ import astropy.table
 import astropy.units as u
 import numpy as np
 import pydantic
-
-from .._cell_grid import CellGridBounds, CellIJ
-from .._geom import XY, Box, NoOverlapError
-from .._polygon import Polygon, Region, RegionDomainError
-from .._transforms import GeneralFrame, SkyProjection
-from ..describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField
-from ..serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive, TableModel
+from tadpl import XY, Box, GeneralFrame, NoOverlapError, Polygon, Region, RegionDomainError, SkyProjection
+from tadpl.cells import CellGridBounds, CellIJ
+from tadpl.describe import DescribableMixin, DescribeOptions, FieldRole, Report, ReportField
+from tadpl.serialization import ArchiveTree, InputArchive, InvalidParameterError, OutputArchive, TableModel
 
 if TYPE_CHECKING:
     try:
@@ -216,7 +213,7 @@ class CoaddProvenance(DescribableMixin):
         options : `DescribeOptions`, optional
             Rendering options.  `DescribeOptions.brief` reports only the
             number of input images, which no column scan is needed to count.
-        bounds : `CellGridBounds`, optional
+        bounds : `~tadpl.cells.CellGridBounds`, optional
             Cells the image this provenance belongs to has data for.  When
             given, the number of cells with contributions is reported as a
             fraction of them.
@@ -510,6 +507,7 @@ class CoaddProvenanceSerializationModel(ArchiveTree):
     """
 
     SCHEMA_NAME: ClassVar[str] = "coadd_provenance"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = CoaddProvenance
@@ -536,7 +534,7 @@ class CoaddProvenanceSerializationModel(ArchiveTree):
         **kwargs
             Unsupported keyword arguments are accepted only to provide
             better error messages (raising
-            `.serialization.InvalidParameterError`).
+            `~tadpl.serialization.InvalidParameterError`).
 
         Notes
         -----

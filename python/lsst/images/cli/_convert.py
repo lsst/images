@@ -19,8 +19,7 @@ from typing import TYPE_CHECKING, Any
 import astropy.io.fits
 import click
 from click.core import ParameterSource
-
-from ..serialization import backend_for_path, write_archive
+from tadpl.serialization import backend_for_path, write_archive
 
 if TYPE_CHECKING:
     from .. import VisitImage

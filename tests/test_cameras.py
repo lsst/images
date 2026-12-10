@@ -16,8 +16,11 @@ from typing import Any
 
 import numpy as np
 import pytest
+from tadpl import YX
+from tadpl.describe import DescribableMixin, Report
+from tadpl.serialization import read_archive
+from tadpl.tests import RoundtripFits
 
-from lsst.images import YX
 from lsst.images.cameras import (
     Amplifier,
     AmplifierCalibrations,
@@ -26,11 +29,8 @@ from lsst.images.cameras import (
     Detector,
     ReadoutCorner,
 )
-from lsst.images.describe import DescribableMixin, Report
-from lsst.images.serialization import read_archive
 from lsst.images.tests import (
     DP2_VISIT_DETECTOR_DATA_ID,
-    RoundtripFits,
     compare_amplifier_to_legacy,
     compare_detector_to_legacy,
     reset_afw_mask_planes,  # noqa: F401

@@ -22,18 +22,15 @@ classifiers = [
 ]
 keywords=["lsst"]
 dependencies = [
+    "astro-metadata-translator >=30.2026.900",
     "astropy >= 7.2.1",
     "click >= 8",
     "fsspec",
-    "numpy >= 2.0",
-    "packaging",
-    "pydantic >= 2.12",
-    "rich >= 13",
-    "scipy >= 1.13",
+    "lsst-daf-butler",
     "lsst-resources",
-    "astro-metadata-translator >=30.2026.900",
-    "starlink-pyast >=4.0.0",
-    "shapely >= 2.1",
+    "numpy >= 2.0",
+    "pydantic >= 2.12",
+    "tadpl",
 ]
 dynamic = ["version"]
 
@@ -41,14 +38,29 @@ dynamic = ["version"]
 "Homepage" = "https://github.com/lsst/images"
 "Source" = "https://github.com/lsst/images"
 
-[project.scripts]
-lsst-images-admin = "lsst.images.cli:main"
+# tadpl finds the class that reads a file from the name of its schema.
+[project.entry-points."tadpl.schemas"]
+aperture_correction_map = "lsst.images.aperture_corrections:ApertureCorrectionMapSerializationModel"
+camera_frame_set = "lsst.images.cameras:CameraFrameSetSerializationModel"
+cell_aperture_correction_map = "lsst.images.cells:CellApertureCorrectionMapSerializationModel"
+cell_coadd = "lsst.images.cells:CellCoaddSerializationModel"
+cell_psf = "lsst.images.cells:CellPointSpreadFunctionSerializationModel"
+coadd_provenance = "lsst.images.cells:CoaddProvenanceSerializationModel"
+detector = "lsst.images.cameras:DetectorSerializationModel"
+difference_image = "lsst.images:DifferenceImageSerializationModel"
+observation_summary_stats = "lsst.images:ObservationSummaryStats"
+psfex_psf = "lsst.images.psfs:PSFExSerializationModel"
+visit_image = "lsst.images:VisitImageSerializationModel"
 
-[project.entry-points."lsst.images.schemas"]
-cell_aperture_correction_map = "lsst.images.cells._aperture_corrections:CellApertureCorrectionMapSerializationModel"
-cell_coadd = "lsst.images.cells._coadd:CellCoaddSerializationModel"
-cell_psf = "lsst.images.cells._psf:CellPointSpreadFunctionSerializationModel"
-coadd_provenance = "lsst.images.cells._provenance:CoaddProvenanceSerializationModel"
+# Functions that cut an object read from a real file down to fixture size.
+[project.entry-points."tadpl.minifiers"]
+cell_coadd = "lsst.images.tests._minify_for_fixtures:_subset_cell_coadd"
+difference_image = "lsst.images.tests._minify_for_fixtures:_subset_difference_image"
+visit_image = "lsst.images.tests._minify_for_fixtures:_subset_visit_image"
+
+# Commands added to tadpl-admin.
+[project.entry-points."tadpl.cli"]
+lsst-images = "lsst.images.cli._commands:get_commands"
 
 [project.optional-dependencies]
 test = [
@@ -60,11 +72,9 @@ s3 = ["lsst-resources[s3]"]
 https = ["lsst-resources[https]"]
 gs = ["lsst-resources[gs]"]
 # Add feature for Piff PSF support.
-piff = ["piff >= 1.6", "galsim >= 2.7"]
-# Add feature for Butler support.
-butler = ["lsst-daf-butler"]
+piff = ["tadpl[piff]"]
 # Add feature for Starlink NDF (HDS-on-HDF5) read/write support.
-ndf = ["h5py >= 3.10"]
+ndf = ["tadpl[ndf]"]
 
 [tool.setuptools.packages.find]
 where = ["python"]
@@ -125,7 +135,7 @@ write_to = "python/lsst/images/version.py"
 # legitimately write them, so silence that expected warning suite-wide.
 # Tests that assert the warning fires use pytest.warns, which is unaffected.
 filterwarnings = [
-    "ignore::lsst.images.serialization.DevelopmentSchemaWarning",
+    "ignore::tadpl.serialization.DevelopmentSchemaWarning",
 ]
 
 [tool.pydocstyle]
@@ -241,7 +251,7 @@ warn_redundant_casts = true
 plugins = "pydantic.mypy"
 
 [[tool.mypy.overrides]]
-module = ["fsspec.*", "astropy.*", "compression.*", "frozendict.*", "galsim.*", "h5py.*", "piff.*", "lsst.*", "starlink.*", "zstandard.*"]
+module = ["fsspec.*", "astropy.*", "frozendict.*", "h5py.*", "piff.*", "lsst.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

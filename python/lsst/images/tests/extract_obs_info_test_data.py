@@ -14,7 +14,7 @@ test data packages.
 
 Run from a development checkout with::
 
-    lsst-images-admin extract-obs-info-test-data
+    tadpl-admin extract-obs-info-test-data
 
 For this script to run, the following packages must be set up:
 
@@ -41,9 +41,9 @@ from typing import TYPE_CHECKING
 
 import click
 from astro_metadata_translator import ObservationInfo
+from tadpl.serialization import write_archive
 
 from ..cameras import Detector
-from ..serialization import write_archive
 
 if TYPE_CHECKING:
     import astropy.io.fits
@@ -233,7 +233,7 @@ def extract_detector(
         fh.write("\n")
 
 
-@click.command("extract_obs_info_test_data")
+@click.command("extract-obs-info-test-data")
 @click.option(
     "--testdata-dir",
     type=Path,

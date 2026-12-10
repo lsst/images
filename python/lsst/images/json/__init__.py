@@ -9,18 +9,7 @@
 # Use of this source code is governed by a 3-clause BSD-style
 # license that can be found in the LICENSE file.
 
+"""The JSON archives, as defined in `tadpl.json`."""
 
-"""Archive implementations for simple JSON files.
-
-The archives in this package write to and read from JSON by embedding all
-array and table data into the JSON tree as inline arrays.  While this
-technically allows them to support arbitrary archive-serializable object, it
-can be extremely inefficient for large arrays and tables.
-
-The outermost object in the stored form is just the
-`.serialization.ArchiveTree` that corresponds to the top-level in-memory
-object being saved.
-"""
-
-from ._input_archive import *
-from ._output_archive import *
+# The names of the tadpl module are part of the interface of this one.
+from tadpl.json import *

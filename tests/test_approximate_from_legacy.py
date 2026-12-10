@@ -24,12 +24,12 @@ from typing import Any
 
 import numpy as np
 import pytest
+from tadpl import XY, YX, BoundsError, Box, Image, SkyProjection, TractFrame
+from tadpl.cells import CellGridBounds, CellIJ
+from tadpl.tests import assert_values_equal
 
-from lsst.images import XY, YX, BoundsError, Box, Image, SkyProjection, TractFrame
 from lsst.images.cells import (
     CellField,
-    CellGridBounds,
-    CellIJ,
     CellPointSpreadFunction,
     CoaddProvenance,
     PatchDefinition,
@@ -37,7 +37,6 @@ from lsst.images.cells import (
 )
 from lsst.images.tests import (
     DP2_COADD_DATA_ID,
-    assert_values_equal,
     cell_center_points,
     compare_cell_coadd_provenance_to_legacy_lazy,
     compare_psf_to_legacy,

@@ -19,14 +19,14 @@ from typing import Any
 import astropy.units as u
 import numpy as np
 import pytest
+from tadpl import YX, Box
+from tadpl.tests import RoundtripFits, assert_masked_images_equal
 
-from lsst.images import YX, Box, get_legacy_non_cell_coadd_mask_planes
+from lsst.images import get_legacy_non_cell_coadd_mask_planes
 from lsst.images.cells import CellCoadd
 from lsst.images.tests import (
     DP2_COADD_DATA_ID,
-    RoundtripFits,
     assert_cell_coadds_equal,
-    assert_masked_images_equal,
     compare_cell_coadd_to_legacy_lazy,
     compare_field_to_legacy,
     compare_masked_image_to_legacy,

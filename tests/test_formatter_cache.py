@@ -14,29 +14,21 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from tadpl import Box
+from tadpl.formatters import GenericFormatter, _TreeCache
+from tadpl.serialization import open_archive, read_archive
+from tadpl.tests import TemporaryButler, current_fixture_path
 
-from lsst.images import Box, VisitImage
-from lsst.images.serialization import open_archive, read_archive
-from lsst.images.tests import TemporaryButler, current_fixture_path
-
-try:
-    # The formatter module requires lsst.daf.butler.
-    from lsst.images.formatters import GenericFormatter, _TreeCache
-
-    HAVE_BUTLER = True
-except ImportError:
-    HAVE_BUTLER = False
-
-skip_no_butler = pytest.mark.skipif(not HAVE_BUTLER, reason="lsst.daf.butler could not be imported.")
+from lsst.images import VisitImage
 
 FIXTURE_DIR = Path(__file__).parent / "data" / "schemas"
 
 
 def _count_ser_opens():
-    """Return a patch that counts calls to lsst.images.serialization.open."""
+    """Return a patch that counts calls to tadpl.serialization.open_archive."""
     import unittest.mock
 
-    return unittest.mock.patch("lsst.images.serialization.open_archive", side_effect=open_archive)
+    return unittest.mock.patch("tadpl.serialization.open_archive", side_effect=open_archive)
 
 
 def _reset_cache() -> None:
@@ -50,7 +42,6 @@ def visit_image() -> VisitImage:
     return read_archive(current_fixture_path(FIXTURE_DIR, "visit_image"))
 
 
-@skip_no_butler
 def test_free_component_reads_share_one_open(visit_image: VisitImage) -> None:
     """Verify multiple free component reads share a single
     serialization.open_archive call.
@@ -70,7 +61,6 @@ def test_free_component_reads_share_one_open(visit_image: VisitImage) -> None:
     _reset_cache()
 
 
-@skip_no_butler
 def test_cached_components_are_independent(visit_image: VisitImage) -> None:
     """Verify repeated component reads return equal but independent objects."""
     with TemporaryButler(visit_image="VisitImage") as helper:
@@ -89,7 +79,6 @@ def test_cached_components_are_independent(visit_image: VisitImage) -> None:
     _reset_cache()
 
 
-@skip_no_butler
 def test_pixel_component_falls_back_to_file(visit_image: VisitImage) -> None:
     """Verify pixel component reads bypass the cache and re-open the file."""
     with TemporaryButler(visit_image="VisitImage") as helper:
@@ -104,7 +93,6 @@ def test_pixel_component_falls_back_to_file(visit_image: VisitImage) -> None:
     _reset_cache()
 
 
-@skip_no_butler
 def test_parameterized_read_bypasses_cache(visit_image: VisitImage) -> None:
     """Verify a parameterized (bbox) component read bypasses the cache."""
     with TemporaryButler(visit_image="VisitImage") as helper:
@@ -123,7 +111,6 @@ def test_parameterized_read_bypasses_cache(visit_image: VisitImage) -> None:
     _reset_cache()
 
 
-@skip_no_butler
 def test_full_read_populates_cache(visit_image: VisitImage) -> None:
     """Verify a full object read populates the cache for subsequent component
     reads.
@@ -138,7 +125,6 @@ def test_full_read_populates_cache(visit_image: VisitImage) -> None:
     _reset_cache()
 
 
-@skip_no_butler
 def test_cache_invalidated_across_datasets(visit_image: VisitImage) -> None:
     """Verify the cache is invalidated when switching between dataset
     references.

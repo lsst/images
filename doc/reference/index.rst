@@ -1,18 +1,16 @@
 Python API
 ==========
 
+These pages document the Python interfaces that ``lsst.images`` defines.
+The building blocks that it imports from ``tadpl``, such as `tadpl.Image`, `tadpl.Box` and the `tadpl.serialization` framework, are documented in the :external+tadpl:doc:`tadpl reference <reference/index>`.
+Those names can still be imported from ``lsst.images``, but new code should import them from ``tadpl``.
+
 .. toctree::
    :maxdepth: 1
 
    core-api.rst
    cells.rst
    psfs.rst
-   fields.rst
    cameras.rst
-   convolution_kernels.rst
    aperture_corrections.rst
-   serialization.rst
-   fits.rst
-   json.rst
-   ndf.rst
    tests.rst

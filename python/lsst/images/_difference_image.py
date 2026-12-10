@@ -29,32 +29,38 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, cast
 import astropy.units
 import pydantic
 from astro_metadata_translator import ObservationInfo
-
-from ._backgrounds import BackgroundMap
-from ._geom import Bounds, Box, NoOverlapError
-from ._image import Image
-from ._mask import Mask, MaskPlane, MaskSchema, get_legacy_difference_image_mask_planes
-from ._observation_summary_stats import ObservationSummaryStats
-from ._polygon import Polygon
-from ._transforms import DetectorFrame, SkyProjection, TractFrame, Transform
-from ._visit_image import VisitImage, VisitImageSerializationModel
-from .aperture_corrections import (
-    ApertureCorrectionMap,
+from tadpl import (
+    BackgroundMap,
+    Bounds,
+    Box,
+    DetectorFrame,
+    Image,
+    Mask,
+    MaskPlane,
+    MaskSchema,
+    NoOverlapError,
+    Polygon,
+    SkyProjection,
+    TractFrame,
+    Transform,
+    get_legacy_difference_image_mask_planes,
 )
-from .cameras import Detector
-from .convolution_kernels import ConvolutionKernel, ConvolutionKernelSerializationModel
-from .describe import DescribeOptions, FieldRole, Report, ReportField, ReportTable
-from .fields import Field
-from .psfs import (
-    PointSpreadFunction,
-)
-from .serialization import (
+from tadpl.convolution_kernels import ConvolutionKernel, ConvolutionKernelSerializationModel
+from tadpl.describe import DescribeOptions, FieldRole, Report, ReportField, ReportTable
+from tadpl.fields import Field
+from tadpl.psfs import PointSpreadFunction
+from tadpl.serialization import (
     ArchiveReadError,
     InputArchive,
     InvalidParameterError,
     MetadataValue,
     OutputArchive,
 )
+
+from ._observation_summary_stats import ObservationSummaryStats
+from ._visit_image import VisitImage, VisitImageSerializationModel
+from .aperture_corrections import ApertureCorrectionMap
+from .cameras import Detector
 
 if TYPE_CHECKING:
     from lsst.daf.butler import DataId, DimensionRecord
@@ -87,8 +93,8 @@ class DifferenceImage(VisitImage):
     Parameters
     ----------
     image
-        The main image plane.  If this has a `SkyProjection`, it will be used
-        for all planes unless a ``sky_projection`` is passed separately.
+        The main image plane.  If this has a `~tadpl.SkyProjection`, it will be
+        used for all planes unless a ``sky_projection`` is passed separately.
     mask
         A bitmask image that annotates the main image plane.  Must have the
         same bounding box as ``image`` if provided.  Any attached
@@ -129,7 +135,7 @@ class DifferenceImage(VisitImage):
     detector
         Geometry and electronic information for the detector attached to this
         image.
-    aperture_corrections : `dict` [`str`, `~fields.BaseField`]
+    aperture_corrections : `dict` [`str`, `~tadpl.fields.BaseField`]
         Mapping from photometry algorithm name to the aperture correction for
         that algorithm.
     backgrounds
@@ -229,7 +235,7 @@ class DifferenceImage(VisitImage):
     @property
     def kernel(self) -> ConvolutionKernel:
         """The convolution kernel used to match the (warped) template
-        to the science image (`.convolution_kernels.ConvolutionKernel`).
+        to the science image (`~tadpl.convolution_kernels.ConvolutionKernel`).
         """
         if self._kernel is None:
             raise AttributeError("This difference image does not have a kernel attached.")
@@ -388,7 +394,7 @@ class DifferenceImage(VisitImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),
-            `get_legacy_difference_image_mask_planes` is used.
+            `~tadpl.get_legacy_difference_image_mask_planes` is used.
         """
         if plane_map is None:
             plane_map = get_legacy_difference_image_mask_planes()
@@ -413,7 +419,7 @@ class DifferenceImage(VisitImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),
-            `get_legacy_difference_image_mask_planes` is used.
+            `~tadpl.get_legacy_difference_image_mask_planes` is used.
         """
         if plane_map is None:
             plane_map = get_legacy_difference_image_mask_planes()
@@ -461,12 +467,12 @@ class DifferenceImage(VisitImage):
             exactly preserve quantization-compressed pixel values.  This causes
             the image and variance plane arrays to be marked as read-only and
             stores the original binary table data for those planes in memory.
-            If the `MaskedImage` is copied, the precompressed pixel values are
-            not transferred to the copy.
+            If the `~tadpl.MaskedImage` is copied, the precompressed pixel
+            values are not transferred to the copy.
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),
-            `get_legacy_difference_image_mask_planes` is used.
+            `~tadpl.get_legacy_difference_image_mask_planes` is used.
         component
             A component to read instead of the full image.
         """
@@ -868,6 +874,7 @@ class DifferenceImageSerializationModel[P: pydantic.BaseModel](VisitImageSeriali
     """A Pydantic model used to represent a serialized `DifferenceImage`."""
 
     SCHEMA_NAME: ClassVar[str] = "difference_image"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.3.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = DifferenceImage

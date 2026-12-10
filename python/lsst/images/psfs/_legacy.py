@@ -18,12 +18,9 @@ from typing import Any, ClassVar
 
 import numpy as np
 import pydantic
-
-from .. import serialization
-from .._concrete_bounds import BoundsSerializationModel
-from .._geom import Bounds, Box
-from .._image import Image
-from ._base import PointSpreadFunction
+from tadpl import Bounds, Box, Image, serialization
+from tadpl._concrete_bounds import BoundsSerializationModel
+from tadpl.psfs import PointSpreadFunction
 
 
 class LegacyPointSpreadFunction(PointSpreadFunction):
@@ -120,8 +117,8 @@ class PSFExWrapper(LegacyPointSpreadFunction):
         """Serialize the PSF to an archive.
 
         This method is intended to be usable as the callback function passed to
-        `.serialization.OutputArchive.serialize_direct` or
-        `.serialization.OutputArchive.serialize_pointer`.
+        `tadpl.serialization.OutputArchive.serialize_direct` or
+        `tadpl.serialization.OutputArchive.serialize_pointer`.
 
         Parameters
         ----------
@@ -158,6 +155,7 @@ class PSFExSerializationModel(serialization.ArchiveTree):
     """Serialization model for PSFEx PSFs."""
 
     SCHEMA_NAME: ClassVar[str] = "psfex_psf"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = PSFExWrapper
@@ -200,7 +198,7 @@ class PSFExSerializationModel(serialization.ArchiveTree):
         """Deserialize the PSF from an archive.
 
         This method is intended to be usable as the callback function passed to
-        `.serialization.InputArchive.deserialize_pointer`.
+        `tadpl.serialization.InputArchive.deserialize_pointer`.
 
         Parameters
         ----------
@@ -209,7 +207,7 @@ class PSFExSerializationModel(serialization.ArchiveTree):
         **kwargs
             Unsupported keyword arguments are accepted only to provide
             better error messages (raising
-            `.serialization.InvalidParameterError`).
+            `~tadpl.serialization.InvalidParameterError`).
         """
         if kwargs:
             raise serialization.InvalidParameterError(

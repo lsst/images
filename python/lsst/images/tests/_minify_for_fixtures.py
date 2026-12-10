@@ -9,15 +9,16 @@
 # Use of this source code is governed by a 3-clause BSD-style
 # license that can be found in the LICENSE file.
 
-"""Minify a real on-disk archive into a small JSON test fixture.
+"""Cut objects read from real files down to the size of a test fixture.
 
-Reads a FITS or NDF file via the appropriate input archive, takes a
-small subset of the in-memory object, and writes JSON via
-``JsonOutputArchive``. Used to populate the ``dp1`` / ``dp2`` fixture
-variants under ``tests/data/schemas/`` with derived-from-real test data
-that exercises the full read path.  The ``cell_coadd`` ``as_shipped``
-fixture was also written by this helper, but it preserves the bytes of a
-shipped file and is never regenerated.
+`tadpl.tests.minify` reads a FITS or NDF file, hands the object to the
+function registered for its schema in the ``tadpl.minifiers`` entry point
+group, and writes the result as JSON.  This module holds the functions for
+the types defined in this package, which are used to populate the ``dp1`` /
+``dp2`` fixture variants under ``tests/data/schemas/`` with derived-from-real
+test data that exercises the full read path.  The ``cell_coadd``
+``as_shipped`` fixture was also written this way, but it preserves the bytes
+of a shipped file and is never regenerated.
 
 Per top-level type the subset rule is:
 
@@ -58,12 +59,12 @@ Per top-level type the subset rule is:
 Run interactively; the input must be a native ``lsst.images`` archive, so
 legacy files under ``$TESTDATA_IMAGES_DIR`` are must be converted first::
 
-    lsst-images-admin convert \
+    tadpl-admin convert \
         "$TESTDATA_IMAGES_DIR/dp2/legacy/deep_coadd_cell_predetection.fits" \
         native_cell_coadd.fits --type cell_coadd \
         --skymap "$TESTDATA_IMAGES_DIR/dp2/legacy/skyMap.pickle"
     python -c "
-    from lsst.images.tests._minify_for_fixtures import minify
+    from tadpl.tests._minify_for_fixtures import minify
     schemas = 'tests/data/schemas'
     minify(
         'native_cell_coadd.fits',
@@ -73,7 +74,7 @@ legacy files under ``$TESTDATA_IMAGES_DIR`` are must be converted first::
     minify('dp2.fits', f'{schemas}/visit_image/visit_image-1.0.0.dev-dp2.json')
     "
 
-Fixtures must then be put in canonical form.  ``lsst-images-admin fixtures
+Fixtures must then be put in canonical form.  ``tadpl-admin fixtures
 refresh`` does that for a fixture at a development version, but refuses to
 rewrite one at a finalized version such as ``cell_coadd`` 1.0.0, which has
 to be canonicalized directly::
@@ -88,32 +89,28 @@ to be canonicalized directly::
             fixture.path.write_text(canonical_fixture_text(read_fixture_tree(fixture)))
     "
 
-The helper is invoked manually by developers when they have a real
-on-disk file to derive from; it is not exercised by CI.
+The functions are run manually by developers when they have a real on-disk
+file to derive from; they are not exercised by CI.
 """
 
 from __future__ import annotations
 
-__all__ = ("minify",)
+__all__ = ()
 
-import os
-from collections.abc import Callable
-from typing import Any, cast
+
+from typing import cast
 
 import numpy as np
+from tadpl import YX, Box, Image, Mask, SkyProjection, TractFrame, Transform
+from tadpl._transforms._ast import PolyMap
+from tadpl.cells import CellGrid, CellGridBounds, CellIJ
+from tadpl.convolution_kernels import ImageBasisConvolutionKernel
+from tadpl.psfs import PiffWrapper
+from tadpl.tests import make_random_sky_projection
 
 from .. import DifferenceImage, VisitImage
-from .._cell_grid import CellGrid, CellGridBounds, CellIJ, PatchDefinition
-from .._geom import YX, Box
-from .._image import Image
-from .._mask import Mask
-from .._transforms import SkyProjection, TractFrame, Transform
-from .._transforms._ast import PolyMap
 from ..cells import CellCoadd, CellField, CellPointSpreadFunction, CoaddProvenance
-from ..convolution_kernels import ImageBasisConvolutionKernel
-from ..psfs import PiffWrapper
-from ..serialization import read_archive
-from ._creation import make_random_sky_projection
+from ..cells._patch_definition import PatchDefinition
 
 # Default morph parameters for CellCoadd.  ``CELL_SIZE`` should divide the
 # native cell size evenly; ``KERNEL_SIZE`` must be odd.  ``MAX_INPUTS`` caps
@@ -121,13 +118,16 @@ from ._creation import make_random_sky_projection
 # full provenance schema is already exercised by the ``coadd_provenance``
 # fixture, so here we keep just enough rows to be representative.
 _CELL_SIZE = 6
+
 _KERNEL_SIZE = 5
+
 _MAX_INPUTS = 6
 
 # A real coadd's aperture-correction map is dozens of schema-identical names;
 # a couple of usable ones plus a single unusable (all-NaN column) name cover
 # the schema as well as the full map.
 _MAX_USABLE_APERTURE_CORRECTIONS = 2
+
 _MAX_UNUSABLE_APERTURE_CORRECTIONS = 1
 
 # Default trim parameters for VisitImage.  Amplifiers and aperture-correction
@@ -135,6 +135,7 @@ _MAX_UNUSABLE_APERTURE_CORRECTIONS = 1
 # just as well as the full set (a real detector has 16 amplifiers and dozens
 # of aperture corrections).
 _MAX_AMPLIFIERS = 2
+
 _MAX_APERTURE_CORRECTIONS = 2
 
 # Field-interpolation order to truncate a Piff PSF to (the solution table of a
@@ -146,50 +147,6 @@ _PSF_INTERP_ORDER = 0
 # pixel->sky mapping with an affine one.  Over a fixture's tiny box the real
 # mapping is linear well below this, so the fit always succeeds.
 _PROJECTION_LINEAR_APPROX_TOL = 1e-8
-
-
-def minify(in_path: str, out_path: str) -> None:
-    """Read a real archive at ``in_path``, take a small subset, and write JSON.
-
-    Parameters
-    ----------
-    in_path
-        Path to a FITS (``.fits`` / ``.fits.gz``) or NDF (``.sdf`` / ``.ndf``)
-        file to read.
-    out_path
-        Path to the output file to write. The parent directory is
-        created if it does not exist. Can be any supported file format.
-        File extension controls the output format.
-
-    Raises
-    ------
-    ValueError
-        If the file extension is not recognised.
-    NotImplementedError
-        If the top-level type is not one this helper knows how to subset.
-    """
-    obj = read_archive(in_path)
-    subsetter = _dispatch(obj)
-    subset = subsetter(obj)
-
-    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
-    subset.write(out_path)
-
-
-def _dispatch(image: Any) -> Callable[[Any], Any]:
-    """Return the relevant subsetter for this image object."""
-    match image:
-        case DifferenceImage():  # this branch needs to go first, as DifferenceImage subclasses VisitImage
-            return _subset_difference_image
-        case VisitImage():
-            return _subset_visit_image
-        case CellCoadd():
-            return _subset_cell_coadd
-        case _:
-            raise NotImplementedError(f"No minify rule for image of type {type(image)}.")
-
-
-# -- VisitImage ------------------------------------------------------------
 
 
 def _subset_visit_image[T: VisitImage](
@@ -365,9 +322,6 @@ def _simplify_piff_psf(psf: PiffWrapper, *, order: int) -> None:
     psf.piff_psf.interp = truncated
 
 
-# -- DifferenceImage -------------------------------------------------------
-
-
 def _subset_difference_image(
     difference_image: DifferenceImage,
     *,
@@ -416,9 +370,6 @@ def _subset_difference_kernel(
         kernel.basis[:n_basis_images, *slices],
         kernel.spatial[:n_basis_images],
     )
-
-
-# -- CellCoadd -------------------------------------------------------------
 
 
 def _subset_cell_coadd(

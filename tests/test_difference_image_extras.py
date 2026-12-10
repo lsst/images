@@ -23,32 +23,20 @@ import astropy.units as u
 import numpy as np
 import pytest
 from astro_metadata_translator import ObservationInfo
+from tadpl import Box, DetectorFrame, Image, MaskPlane, MaskSchema, Polygon
+from tadpl.convolution_kernels import ConvolutionKernel, ImageBasisConvolutionKernel
+from tadpl.fields import ChebyshevField
+from tadpl.psfs import GaussianPointSpreadFunction
+from tadpl.serialization import read_archive
+from tadpl.tests import RoundtripFits, assert_values_equal, current_fixture_path, make_random_sky_projection
 
 from lsst.daf.butler import DimensionUniverse
-from lsst.images import (
-    Box,
-    DetectorFrame,
-    DifferenceImage,
-    DifferenceImageTemplateInfo,
-    DifferenceImageTemplateInput,
-    Image,
-    MaskPlane,
-    MaskSchema,
-    Polygon,
-)
+from lsst.images import DifferenceImage, DifferenceImageTemplateInfo, DifferenceImageTemplateInput
 from lsst.images.cameras import Detector
-from lsst.images.convolution_kernels import ConvolutionKernel, ImageBasisConvolutionKernel
-from lsst.images.fields import ChebyshevField
-from lsst.images.psfs import GaussianPointSpreadFunction
-from lsst.images.serialization import read_archive
 from lsst.images.tests import (
     DP2_TEMPLATE_COADD_DATASETS,
     DP2_VISIT_DETECTOR_DATA_ID,
-    RoundtripFits,
-    assert_values_equal,
-    current_fixture_path,
     get_dp2_exposure_record,
-    make_random_sky_projection,
     reset_afw_mask_planes,  # noqa: F401
 )
 

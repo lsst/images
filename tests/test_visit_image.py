@@ -25,36 +25,25 @@ import astropy.wcs
 import numpy as np
 import pytest
 from astro_metadata_translator import ObservationInfo
-
-from lsst.daf.butler import DimensionUniverse
-from lsst.images import (
+from tadpl import (
     Background,
     BackgroundMap,
     Box,
     DetectorFrame,
-    DifferenceImage,
     Image,
     MaskPlane,
     MaskSchema,
-    ObservationSummaryStats,
     Polygon,
     SkyProjectionAstropyView,
     TractFrame,
-    VisitImage,
-    get_legacy_difference_image_mask_planes,
-    get_legacy_visit_image_mask_planes,
-    json,
 )
-from lsst.images import fits as images_fits
-from lsst.images.aperture_corrections import ApertureCorrectionMap, aperture_corrections_to_legacy
-from lsst.images.cameras import Detector
-from lsst.images.describe import DescribableMixin, DescribeOptions, FieldRole, Report
-from lsst.images.fields import ChebyshevField, SplineField, SumField, field_from_legacy_photo_calib
-from lsst.images.fits import ExtensionKey, FitsOpaqueMetadata
-from lsst.images.psfs import GaussianPointSpreadFunction, PointSpreadFunction
-from lsst.images.serialization import ArchiveReadError, open_archive, read_archive
-from lsst.images.tests import (
-    DP2_VISIT_DETECTOR_DATA_ID,
+from tadpl import fits as images_fits
+from tadpl.describe import DescribableMixin, DescribeOptions, FieldRole, Report
+from tadpl.fields import ChebyshevField, SplineField, SumField
+from tadpl.fits import ExtensionKey, FitsOpaqueMetadata
+from tadpl.psfs import GaussianPointSpreadFunction, PointSpreadFunction
+from tadpl.serialization import ArchiveReadError, open_archive, read_archive
+from tadpl.tests import (
     RoundtripFits,
     RoundtripJson,
     RoundtripNdf,
@@ -64,15 +53,31 @@ from lsst.images.tests import (
     assert_masked_images_equal,
     assert_sky_projections_equal,
     assert_values_equal,
+    current_fixture_path,
+    make_random_sky_projection,
+)
+
+from lsst.daf.butler import DimensionUniverse
+from lsst.images import (
+    DifferenceImage,
+    ObservationSummaryStats,
+    VisitImage,
+    get_legacy_difference_image_mask_planes,
+    get_legacy_visit_image_mask_planes,
+    json,
+)
+from lsst.images.aperture_corrections import ApertureCorrectionMap, aperture_corrections_to_legacy
+from lsst.images.cameras import Detector
+from lsst.images.fields import field_from_legacy_photo_calib
+from lsst.images.tests import (
+    DP2_VISIT_DETECTOR_DATA_ID,
     assert_visit_images_equal,
     compare_aperture_corrections_to_legacy,
     compare_detector_to_legacy,
     compare_mask_to_legacy,
     compare_photo_calib_to_legacy,
     compare_visit_image_to_legacy,
-    current_fixture_path,
     get_dp2_exposure_record,
-    make_random_sky_projection,
     reset_afw_mask_planes,  # noqa: F401
 )
 

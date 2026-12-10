@@ -18,12 +18,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, overload
 
 import numpy as np
 import pydantic
-
-from .._cell_grid import CellGrid, CellGridBounds, CellIJ
-from .._geom import XY, YX, Bounds, BoundsError, Box, Interval
-from .._image import Image
-from ..psfs import PointSpreadFunction
-from ..serialization import (
+from tadpl import XY, YX, Bounds, BoundsError, Box, Image, Interval
+from tadpl.cells import CellGrid, CellGridBounds, CellIJ
+from tadpl.psfs import PointSpreadFunction
+from tadpl.serialization import (
     ArchiveTree,
     ArrayReferenceModel,
     InlineArrayModel,
@@ -31,7 +29,7 @@ from ..serialization import (
     InvalidParameterError,
     OutputArchive,
 )
-from ..utils import round_half_up
+from tadpl.utils import round_half_up
 
 if TYPE_CHECKING:
     try:
@@ -62,9 +60,10 @@ class CellPointSpreadFunction(PointSpreadFunction):
     Unlike most PSF model types, `CellPointSpreadFunction` can be subset via
     slicing:
 
-    - a bounding `.Box` for a subimage, which returns a new PSF with only the
-      cells that cover that subimage;
-    - a `CellIJ` index, which returns the kernel image for that cell.
+    - a bounding `~tadpl.Box` for a subimage, which returns a new PSF with only
+      the cells that cover that subimage;
+    - a `~tadpl.cells.CellIJ` index, which returns the kernel image for that
+      cell.
     """
 
     def __init__(
@@ -79,7 +78,7 @@ class CellPointSpreadFunction(PointSpreadFunction):
 
     @property
     def grid(self) -> CellGrid:
-        """The grid that defines the PSF's cells (`CellGrid`).
+        """The grid that defines the PSF's cells (`~tadpl.cells.CellGrid`).
 
         Notes
         -----
@@ -90,7 +89,9 @@ class CellPointSpreadFunction(PointSpreadFunction):
 
     @property
     def bounds(self) -> CellGridBounds:
-        """The bounds where the PSF can be evaluated (`CellGridBounds`)."""
+        """The bounds where the PSF can be evaluated
+        (`~tadpl.cells.CellGridBounds`).
+        """
         return self._bounds
 
     @cached_property
@@ -282,6 +283,7 @@ class CellPointSpreadFunctionSerializationModel(ArchiveTree):
     """Model used to serialize CellPointSpreadFunction objects."""
 
     SCHEMA_NAME: ClassVar[str] = "cell_psf"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.0.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = CellPointSpreadFunction

@@ -24,22 +24,54 @@ import astropy.units
 import numpy as np
 import pydantic
 from astro_metadata_translator import ObservationInfo
-
-from ._backgrounds import BackgroundMap, BackgroundMapSerializationModel
-from ._concrete_bounds import BoundsSerializationModel
-from ._geom import Bounds, Box
-from ._image import Image, ImageSerializationModel
-from ._mask import Mask, MaskPlane, MaskSchema, MaskSerializationModel, get_legacy_visit_image_mask_planes
-from ._masked_image import MaskedImage, MaskedImageSerializationModel
-from ._obs_info_from_legacy import obs_info_from_legacy
-from ._observation_summary_stats import ObservationSummaryStats
-from ._polygon import Polygon
-from ._transforms import (
+from tadpl import (
+    BackgroundMap,
+    BackgroundMapSerializationModel,
+    Bounds,
+    Box,
     DetectorFrame,
+    Image,
+    ImageSerializationModel,
+    Mask,
+    MaskedImage,
+    MaskedImageSerializationModel,
+    MaskPlane,
+    MaskSchema,
+    MaskSerializationModel,
+    Polygon,
     SkyProjection,
     SkyProjectionAstropyView,
     SkyProjectionSerializationModel,
+    get_legacy_visit_image_mask_planes,
 )
+from tadpl._concrete_bounds import BoundsSerializationModel
+from tadpl.describe import DescribeOptions, FieldRole, Report, ReportField
+from tadpl.fields import (
+    BaseField,
+    Field,
+    FieldSerializationModel,
+    compute_unit_conversion_scaling,
+    field_from_legacy_photo_calib,
+)
+from tadpl.fits import FitsOpaqueMetadata, parse_legacy_bunit
+from tadpl.psfs import (
+    GaussianPointSpreadFunction,
+    GaussianPSFSerializationModel,
+    PiffSerializationModel,
+    PiffWrapper,
+    PointSpreadFunction,
+)
+from tadpl.serialization import (
+    ArchiveReadError,
+    InputArchive,
+    InvalidParameterError,
+    MetadataValue,
+    OutputArchive,
+)
+from tadpl.utils import is_none
+
+from ._obs_info_from_legacy import obs_info_from_legacy
+from ._observation_summary_stats import ObservationSummaryStats
 from .aperture_corrections import (
     ApertureCorrectionMap,
     ApertureCorrectionMapSerializationModel,
@@ -47,27 +79,7 @@ from .aperture_corrections import (
     aperture_corrections_to_legacy,
 )
 from .cameras import Detector, DetectorSerializationModel
-from .describe import DescribeOptions, FieldRole, Report, ReportField
-from .fields import (
-    BaseField,
-    Field,
-    FieldSerializationModel,
-    compute_unit_conversion_scaling,
-    field_from_legacy_photo_calib,
-)
-from .fits import FitsOpaqueMetadata, parse_legacy_bunit
-from .psfs import (
-    GaussianPointSpreadFunction,
-    GaussianPSFSerializationModel,
-    LegacyPointSpreadFunction,
-    PiffSerializationModel,
-    PiffWrapper,
-    PointSpreadFunction,
-    PSFExSerializationModel,
-    PSFExWrapper,
-)
-from .serialization import ArchiveReadError, InputArchive, InvalidParameterError, MetadataValue, OutputArchive
-from .utils import is_none
+from .psfs._legacy import LegacyPointSpreadFunction, PSFExSerializationModel, PSFExWrapper
 
 if TYPE_CHECKING:
     try:
@@ -92,8 +104,8 @@ class VisitImage(MaskedImage):
     Parameters
     ----------
     image
-        The main image plane.  If this has a `SkyProjection`, it will be used
-        for all planes unless a ``sky_projection`` is passed separately.
+        The main image plane.  If this has a `~tadpl.SkyProjection`, it will be
+        used for all planes unless a ``sky_projection`` is passed separately.
     mask
         A bitmask image that annotates the main image plane.  Must have the
         same bounding box as ``image`` if provided.  Any attached
@@ -134,7 +146,7 @@ class VisitImage(MaskedImage):
     detector
         Geometry and electronic information for the detector attached to this
         image.
-    aperture_corrections : `dict` [`str`, `~fields.BaseField`]
+    aperture_corrections : `dict` [`str`, `~tadpl.fields.BaseField`]
         Mapping from photometry algorithm name to the aperture correction for
         that algorithm.
     backgrounds
@@ -207,13 +219,13 @@ class VisitImage(MaskedImage):
     @property
     def sky_projection(self) -> SkyProjection[DetectorFrame]:
         """The projection that maps the pixel grid to the sky
-        (`SkyProjection` [`DetectorFrame`]).
+        (`~tadpl.SkyProjection` [`~tadpl.DetectorFrame`]).
         """
         return cast(SkyProjection[DetectorFrame], super().sky_projection)
 
     @property
     def bounds(self) -> Bounds:
-        """The region where pixels are valid (`Bounds`)."""
+        """The region where pixels are valid (`~tadpl.Bounds`)."""
         return self._bounds
 
     @property
@@ -236,7 +248,8 @@ class VisitImage(MaskedImage):
 
     @property
     def astropy_wcs(self) -> SkyProjectionAstropyView:
-        """An Astropy WCS for the pixel arrays (`SkyProjectionAstropyView`).
+        """An Astropy WCS for the pixel arrays
+        (`~tadpl.SkyProjectionAstropyView`).
 
         Notes
         -----
@@ -260,7 +273,7 @@ class VisitImage(MaskedImage):
     @property
     def photometric_scaling(self) -> Field | None:
         """Field that multiplies a post-ISR image to yield the calibrated
-        image (~`fields.BaseField`).
+        image (~`~tadpl.fields.BaseField`).
         """
         return self._photometric_scaling
 
@@ -273,7 +286,7 @@ class VisitImage(MaskedImage):
     @property
     def psf(self) -> PointSpreadFunction:
         """The point-spread function model for this image
-        (`.psfs.PointSpreadFunction`).
+        (`~tadpl.psfs.PointSpreadFunction`).
         """
         if isinstance(self._psf, ArchiveReadError):
             raise self._psf
@@ -293,14 +306,14 @@ class VisitImage(MaskedImage):
     @property
     def aperture_corrections(self) -> ApertureCorrectionMap:
         """A mapping from photometry algorithm name to the aperture correction
-        field for that algorithm (`dict` [`str`, `~.fields.BaseField`]).
+        field for that algorithm (`dict` [`str`, `~tadpl.fields.BaseField`]).
         """
         return self._aperture_corrections
 
     @property
     def backgrounds(self) -> BackgroundMap:
         """A mapping of backgrounds associated with this image
-        (`BackgroundMap`).
+        (`~tadpl.BackgroundMap`).
         """
         return self._backgrounds
 
@@ -683,7 +696,7 @@ class VisitImage(MaskedImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default)
-            `get_legacy_visit_image_mask_planes` is used.
+            `~tadpl.get_legacy_visit_image_mask_planes` is used.
         """
         from lsst.afw.image import setVisitInfoMetadata
         from lsst.daf.base import PropertyList
@@ -805,7 +818,7 @@ class VisitImage(MaskedImage):
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default),
-            `get_legacy_visit_image_mask_planes` is used.
+            `~tadpl.get_legacy_visit_image_mask_planes` is used.
         """
         from lsst.afw.image import Exposure as LegacyExposure
         from lsst.afw.image import FilterLabel as LegacyFilterLabel
@@ -879,12 +892,12 @@ class VisitImage(MaskedImage):
             exactly preserve quantization-compressed pixel values.  This causes
             the image and variance plane arrays to be marked as read-only and
             stores the original binary table data for those planes in memory.
-            If the `MaskedImage` is copied, the precompressed pixel values are
-            not transferred to the copy.
+            If the `~tadpl.MaskedImage` is copied, the precompressed pixel
+            values are not transferred to the copy.
         plane_map
             A mapping from legacy mask plane name to the new plane name and
             description.  If `None` (default)
-            `get_legacy_visit_image_mask_planes` is used.
+            `~tadpl.get_legacy_visit_image_mask_planes` is used.
         component
             A component to read instead of the full image.
         """
@@ -1047,6 +1060,7 @@ class VisitImageSerializationModel[P: pydantic.BaseModel](MaskedImageSerializati
     """A Pydantic model used to represent a serialized `VisitImage`."""
 
     SCHEMA_NAME: ClassVar[str] = "visit_image"
+    SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
     SCHEMA_VERSION: ClassVar[str] = "1.1.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = VisitImage

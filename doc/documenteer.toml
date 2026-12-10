@@ -32,8 +32,9 @@ nitpick_ignore = [
   ["py:obj", "astropy.io.fits.verify.VerifyWarning"],
 ]
 nitpick_ignore_regex = [
-  ['py:.*', 'lsst\..*'],  # Ignore warnings from links to other lsst packages.
+  ['py:.*', 'lsst\.(?!images\b).*'],  # Ignore warnings from links to other lsst packages.
   ['py:.*', 'astshim\..*'],  # Ignore warnings from links to astshim.
+  ['py:.*', '(tadpl|lsst\.images)\.(\w+\.)*_\w+.*'],  # Private modules have no documentation to link to.
   ['py:.*', 'cProfile.Profile'],  # Link does not resolve to py3 docs.
   ['py:class', 'a set-like.*'],  # collections.abc.Mapping inheritance.
   ['py:class', 'a shallow copy.*'],  # collections.abc.Mapping inheritance.
@@ -62,3 +63,4 @@ astro_metadata_translator = "https://astro-metadata-translator.lsst.io/"
 shapely = "https://shapely.readthedocs.io/en/stable/"
 h5py = "https://docs.h5py.org/en/stable/"
 pytest = "https://docs.pytest.org/en/stable"
+tadpl = "https://tadpl.lsst.io"

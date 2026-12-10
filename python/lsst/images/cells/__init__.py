@@ -9,8 +9,11 @@
 # Use of this source code is governed by a 3-clause BSD-style
 # license that can be found in the LICENSE file.
 
-from .._cell_grid import *
 from ._aperture_corrections import *
 from ._coadd import *
+from ._patch_definition import *
 from ._provenance import *
 from ._psf import *
+
+# The names of the tadpl module are part of the interface of this one.
+from tadpl.cells import *

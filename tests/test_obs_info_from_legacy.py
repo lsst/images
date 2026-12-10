@@ -31,16 +31,13 @@ import astropy.io.fits
 import astropy.units as u
 import pytest
 from astro_metadata_translator import FITS_FLAT_DICT_PREFIX, FITS_FLAT_DICT_SEP, ObservationInfo
+from tadpl.fits import ExtensionKey
+from tadpl.serialization import read_archive
+from tadpl.tests import TemporaryButler, annotate_errors
 
 from lsst.images import VisitImage
 from lsst.images.cameras import Detector
-from lsst.images.fits import ExtensionKey
-from lsst.images.serialization import read_archive
-from lsst.images.tests import (
-    TemporaryButler,
-    annotate_errors,
-    assert_obs_metadata_fields_equal,
-)
+from lsst.images.tests import assert_obs_metadata_fields_equal
 
 try:
     from lsst.afw.cameraGeom import Detector as LegacyDetector
