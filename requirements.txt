@@ -6,6 +6,6 @@ pydantic >= 2.12
 lsst-resources[https,s3] @ git+https://github.com/lsst/resources@main
 lsst-daf-butler @ git+https://github.com/lsst/daf_butler@main
 astro-metadata-translator @ git+https://github.com/lsst/astro_metadata_translator@main
-# The extras bring in what the tests need to read and write NDF files and
-# Piff PSFs.
-tadpl[ndf,piff] @ git+https://github.com/lsst/tadpl@main
+# The extras bring in what the tests need to read and write NDF files, zarr
+# archives and Piff PSFs.
+tadpl[ndf,piff,zarr] @ git+https://github.com/lsst/tadpl@main
