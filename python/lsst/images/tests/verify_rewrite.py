@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 # These defaults match the rewrite tasks used for DP2 in pipe_tasks. That makes
 # this a bit of a cyclic DRY violation, but not a serious problem.
-VISIT_IMAGE_BACKGROUNDS: tuple[str, ...] = ("subtracted", "skyCorr")
+VISIT_IMAGE_BACKGROUNDS: tuple[str, ...] = ("source", "skyCorr")
 DIFFERENCE_IMAGE_BACKGROUNDS: tuple[str, ...] = ()
 
 
@@ -92,6 +92,7 @@ def _check_backgrounds(backgrounds: BackgroundMap, bbox: Box, *, expected: Seque
         assert np.isfinite(vals).all(), f"background {name!r} has non-finite values"
     if (subtracted := backgrounds.subtracted) is not None:
         assert subtracted.name in present, "subtracted background designation not in map"
+        assert subtracted.name != "skyCorr", "skyCorr backgrounds are not subtracted from visit images."
 
 
 def _spot_check_points(points: YX[np.ndarray], n: int, rng: random.Random) -> YX[np.ndarray]:
