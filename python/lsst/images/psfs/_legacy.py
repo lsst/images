@@ -20,7 +20,7 @@ import numpy as np
 import pydantic
 from tadpl import Bounds, Box, Image, serialization
 from tadpl._concrete_bounds import BoundsSerializationModel
-from tadpl.psfs import PointSpreadFunction
+from tadpl.psfs import BadKernelError, PointSpreadFunction
 
 
 class LegacyPointSpreadFunction(PointSpreadFunction):
@@ -35,8 +35,10 @@ class LegacyPointSpreadFunction(PointSpreadFunction):
 
     Notes
     -----
-    This wrapper is usable as-is on any `lsst.afw.detection.Psf` instance,
-    but subclasses (e.g. `PSFExWrapper`) must be used for serialization.
+    This wrapper is usable as-is on any `lsst.afw.detection.Psf` instance that
+    has a spatially-constant kernel bounding box.
+
+    Subclasses (e.g. `PSFExWrapper`) must be used for serialization.
     """
 
     def __init__(self, impl: Any, bounds: Bounds) -> None:
@@ -49,33 +51,40 @@ class LegacyPointSpreadFunction(PointSpreadFunction):
 
     @cached_property
     def kernel_bbox(self) -> Box:
-        from lsst.geom import Box2I, Point2D
-
-        biggest = Box2I()
-        for y, x in self._bounds.bbox.boundary():
-            biggest.include(self._impl.computeKernelBBox(Point2D(x, y)))
-        return Box.from_legacy(biggest)
+        return Box.from_legacy(self._impl.computeBBox(self._impl.getAveragePosition()))
 
     def compute_kernel_image(self, *, x: float, y: float) -> Image:
+        from lsst.afw.detection import InvalidPsfError
         from lsst.geom import Point2D
 
-        result = Image.from_legacy(self._impl.computeKernelImage(Point2D(x, y)))
+        try:
+            result = Image.from_legacy(self._impl.computeKernelImage(Point2D(x, y)))
+        except InvalidPsfError as err:
+            raise BadKernelError(f"PSF model is not valid at x={x}, y={y}") from err
         if result.bbox != self.kernel_bbox:
-            # afw does not guarantee a consistent kernel_bbox, but we do now.
-            padded = Image(0.0, bbox=self.kernel_bbox, dtype=np.float64)
-            padded[self.kernel_bbox] = result[self.kernel_bbox]
-            result = padded
+            raise RuntimeError(
+                f"{type(self._impl).__name__} has spatially-varying kernel_bbox: "
+                f"{self.kernel_bbox} at {self._impl.getAveragePosition()}, "
+                f"vs. {result.bbox} at {Point2D(x, y)}."
+            )
         return result
 
     def compute_stellar_image(self, *, x: float, y: float) -> Image:
+        from lsst.afw.detection import InvalidPsfError
         from lsst.geom import Point2D
 
-        return Image.from_legacy(self._impl.computeImage(Point2D(x, y)))
-
-    def compute_stellar_bbox(self, *, x: float, y: float) -> Box:
-        from lsst.geom import Point2D
-
-        return Box.from_legacy(self._impl.computeImageBBox(Point2D(x, y)))
+        try:
+            result = Image.from_legacy(self._impl.computeImage(Point2D(x, y)))
+        except InvalidPsfError as err:
+            raise BadKernelError(f"PSF model is not valid at x={x}, y={y}") from err
+        expected = self.compute_stellar_bbox(x=x, y=y)
+        if result.bbox != expected:
+            raise RuntimeError(
+                f"{type(self._impl).__name__} has spatially-varying dimensions: "
+                f"{expected} at {self._impl.getAveragePosition()}, "
+                f"vs. {result.bbox} at {Point2D(x, y)}."
+            )
+        return result
 
     @property
     def legacy_psf(self) -> Any:

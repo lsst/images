@@ -25,8 +25,9 @@ from typing import Any
 import numpy as np
 import pytest
 from tadpl import XY, YX, BoundsError, Box, Image, SkyProjection, TractFrame
-from tadpl.cells import CellGridBounds, CellIJ
+from tadpl.cells import CellGrid, CellGridBounds, CellIJ
 from tadpl.tests import assert_values_equal
+from tadpl.utils import round_half_up
 
 from lsst.images.cells import (
     CellField,
@@ -35,6 +36,7 @@ from lsst.images.cells import (
     PatchDefinition,
     approximate_aperture_corrections_from_legacy,
 )
+from lsst.images.psfs import LegacyPointSpreadFunction
 from lsst.images.tests import (
     DP2_COADD_DATA_ID,
     cell_center_points,
@@ -44,8 +46,8 @@ from lsst.images.tests import (
 )
 
 try:
-    from lsst.afw.detection import InvalidPsfError
-    from lsst.afw.geom import makeCdMatrix, makeSkyWcs
+    from lsst.afw.detection import GaussianPsf, InvalidPsfError
+    from lsst.afw.geom import makeCdMatrix, makeRadialTransform, makeSkyWcs
     from lsst.afw.image import Exposure as LegacyExposure
     from lsst.afw.image import ExposureFitsReader
     from lsst.afw.math import ChebyshevBoundedField as LegacyChebyshevBoundedField
@@ -56,6 +58,7 @@ try:
     from lsst.meas.algorithms import CoaddBoundedField as LegacyCoaddBoundedField
     from lsst.meas.algorithms import CoaddBoundedFieldElement as LegacyCoaddBoundedFieldElement
     from lsst.meas.algorithms import CoaddPsf as LegacyCoaddPsf
+    from lsst.meas.algorithms import WarpedPsf
     from lsst.pex.exceptions import DomainError
     from lsst.skymap import TractInfo as LegacyTractInfo
 
@@ -345,6 +348,70 @@ def test_psf_partial_corner_fallback_averages_valid_corners(
     assert np.array_equal(stored.array, expected)
 
 
+def test_cell_psf_stamps_are_centered_by_the_shared_rule(
+    legacy_test_coadd: _LegacyTestCoadd,
+) -> None:
+    """Test that CellPointSpreadFunction.compute_stellar_bbox is consistent
+    with Box.centered_at.
+    """
+    psf = CellPointSpreadFunction.approximate_from_legacy(
+        legacy_test_coadd.coadd.getPsf(), legacy_test_coadd.bounds
+    )
+    sy, sx = psf._array.shape[2:]
+    assert sy % 2 == 1
+    assert sx % 2 == 1
+    assert psf.kernel_bbox == Box.centered_at(x=0, y=0, shape=YX(y=sy, x=sx))
+    # An exact half-integer position: the center pixel rides up, and the
+    # stamp keeps the padded hull size (the class pads, never re-anchors).
+    x = 1000.5
+    y = 2000.5
+    assert psf.compute_stellar_bbox(x=x, y=y) == Box.centered_at(x=x, y=y, shape=YX(y=sy, x=sx))
+
+
+def test_cell_psf_selects_cells_half_up(legacy_test_coadd: _LegacyTestCoadd) -> None:
+    """Test that a position on a cell boundary belongs to the cell above.
+
+    This is consistent with the legacy ``StitchedPsf``.
+    """
+    legacy_psf = legacy_test_coadd.coadd.getPsf()
+    grid = CellGrid(
+        bbox=Box.from_shape(YX(y=298, x=302), start=YX(y=12450, x=9600)),
+        cell_shape=YX(y=149, x=151),
+    )
+    bounds = CellGridBounds(grid=grid, bbox=grid.bbox)
+    psf = CellPointSpreadFunction.approximate_from_legacy(legacy_psf, bounds)
+    stitched = psf.to_legacy()
+    ties: list[XY[float]] = []
+    for cell in sorted(bounds.cell_indices()):
+        bbox = grid.bbox_of(cell)
+        # Positions where the two rounding rules can pick different indices:
+        # this cell's x boundary at its y center, and vice versa.
+        candidates = [
+            (bbox.x.max + 0.5, bbox.y.center),
+            (bbox.x.center, bbox.y.max + 0.5),
+        ]
+        for x, y in candidates:
+            half_up = grid.index_of(x=round_half_up(x), y=round_half_up(y))
+            half_even = grid.index_of(x=round(x), y=round(y))
+            if half_up == half_even:
+                continue
+            if not bounds.contains_cell(half_up) or not bounds.contains_cell(half_even):
+                continue
+            if half_up in bounds.missing or half_even in bounds.missing:
+                continue
+            ties.append(XY(x=np.array([x]), y=np.array([y])))
+    assert ties, (
+        "no sampled boundary separates the cells round() and round_half_up() pick;"
+        " the grid geometry cannot see the difference"
+    )
+    for points in ties:
+        # Approximate mode: identical stored stamps on both sides, so the
+        # only thing this can fail on is which cell each side resolves the
+        # tie position to.  Points legacy cannot evaluate count as skips,
+        # so they cannot satisfy the count.
+        assert compare_psf_to_legacy(psf, stitched, points=points, rtol=1e-5) == 1
+
+
 def test_psf_missing_cells_marked_and_nan(
     legacy_test_coadd: _LegacyTestCoadd, trim_missing: _TrimmedLegacyCoaddComponents
 ) -> None:
@@ -567,6 +634,27 @@ def test_compare_psf_to_legacy_approximate_kernel_bbox(legacy_test_coadd: _Legac
     corrupted = CellPointSpreadFunction(corrupted_array, bounds=psf.bounds)
     with pytest.raises(AssertionError):
         compare_psf_to_legacy(corrupted, legacy_psf, points=points, rtol=1e-5)
+
+
+def test_legacy_wrapper_rejects_position_varying_backend(
+    legacy_test_coadd: _LegacyTestCoadd,
+) -> None:
+    """Test that LegacyPointSpreadFunction fails when it wraps a PSF with
+    a spatially-varying kernel size.
+    """
+    distortion = makeRadialTransform([0.0, 1.0, 0.0, 1e-9])
+    backend = WarpedPsf(GaussianPsf(15, 15, 2.0), distortion)
+    psf = LegacyPointSpreadFunction(backend, legacy_test_coadd.bounds)
+    # Matched on our own message: the legacy layer raises InvalidPsfError
+    # of its own for positions it cannot evaluate, which would pass a bare
+    # raises().  Every cell center is rejected: which size the backend
+    # returns depends on where the position is, so the guard cannot be
+    # reached from a position chosen in advance.
+    for y, x in zip(*cell_center_points(psf.bounds)):
+        with pytest.raises(RuntimeError, match="spatially-varying"):
+            psf.compute_kernel_image(x=float(x), y=float(y))
+        with pytest.raises(RuntimeError, match="spatially-varying"):
+            psf.compute_stellar_image(x=float(x), y=float(y))
 
 
 def test_compare_psf_to_legacy_exact_mode_propagates_invalid_psf(
