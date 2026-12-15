@@ -1104,6 +1104,7 @@ class VisitImageSerializationModel[P: pydantic.BaseModel](MaskedImageSerializati
     ) -> VisitImage:
         if kwargs:
             raise InvalidParameterError(f"Unrecognized parameters for VisitImage: {set(kwargs.keys())}.")
+        self._patch_dp2_background_labels()
         masked_image = super().deserialize(archive, bbox=bbox)
         try:
             psf = self.psf.deserialize(archive)
@@ -1136,11 +1137,31 @@ class VisitImageSerializationModel[P: pydantic.BaseModel](MaskedImageSerializati
             raise InvalidParameterError(
                 f"Unsupported parameters for VisitImage component {component}: {set(kwargs.keys())}."
             )
+        self._patch_dp2_background_labels()
         if component == "masked_image":
             return super().deserialize(archive, **kwargs)
         if component == "bounds":
             return self.bounds.deserialize() if self.bounds is not None else self.bbox
         return super().deserialize_component(component, archive, **kwargs)
+
+    def _patch_dp2_background_labels(self) -> None:
+        """Detect and fix incorrect DP2 BackgroundMap.
+
+        Most DP2 visit_image backgrounds were generated with the wrong
+        background ("skyCorr") marked as the subtracted.  This method fixes
+        that, and then renames the "subtracted" one to "source".
+        """
+        bad_collections = (
+            "LSSTCam/runs/DRP/DP2/v30_0_11/DM-55926/visit_image_rewrite/20260909T171052Z",
+            "LSSTCam/runs/DRP/DP2/v30_0_11/DM-55926/visit_image_rewrite/20260828T205140Z",
+        )
+        if self.butler_info is not None and self.butler_info.dataset.run in bad_collections:
+            if (bg := self.backgrounds.fields.pop("subtracted", None)) is not None:
+                self.backgrounds.fields["source"] = bg
+                self.backgrounds.descriptions["source"] = self.backgrounds.descriptions.pop("subtracted")
+                self.backgrounds.subtracted = "source"
+            elif self.backgrounds.subtracted == "skyCorr":
+                self.backgrounds.subtracted = None
 
 
 # Serial numbers that were wrong in LSSTCam camera definitions before the
