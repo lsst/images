@@ -1,3 +1,14 @@
+lsst-images 30.0.14 (2026-12-14)
+================================
+
+Miscellaneous Changes of Minor Interest
+---------------------------------------
+
+- Worked around a bug in the LSST DP2 ``visit_image`` rewrite script that
+  incorrectly marked the "skyCorr" background as the subtracted one, with
+  custom fix-on-read code for datasets in just the affected butler collections.
+  (`DM-57473 <https://rubinobs.atlassian.net/browse/DM-57473>`_)
+
 lsst-images 30.0.13 (2026-12-03)
 ================================
 
