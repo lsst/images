@@ -14,9 +14,10 @@ from __future__ import annotations
 import os
 from typing import Any
 
+import numpy as np
 import pytest
 from tadpl import Box
-from tadpl.psfs import PointSpreadFunction
+from tadpl.psfs import BadKernelError, PointSpreadFunction
 from tadpl.tests import RoundtripFits, RoundtripJson
 
 from lsst.images.psfs import PSFExWrapper
@@ -72,3 +73,34 @@ def test_psfex(legacy_psfex_psf_and_bbox: tuple[LegacyPsf, Box]) -> None:
     with RoundtripJson(psf) as roundtrip2:
         pass
     compare_psf_to_legacy(roundtrip2.result, legacy_psf)
+
+
+@pytest.mark.parametrize("compute", ["compute_kernel_image", "compute_stellar_image"])
+@pytest.mark.parametrize("corruption", ["comp_nan", "comp_zero", "context_scale_zero", "comp_all_negative"])
+def test_psfex_wrapper_rejects_unusable_total_flux(
+    legacy_psfex_psf_and_bbox: tuple[LegacyPsf, Box],
+    compute: str,
+    corruption: str,
+) -> None:
+    """Test that a corrupted PSFEx model whose total flux is not a positive
+    finite number raises BadKernelError, via the InvalidPsfError translation
+    in LegacyPointSpreadFunction.
+    """
+    from lsst.afw.detection import InvalidPsfError
+    from lsst.meas.extensions.psfex import PsfexPsf
+
+    legacy_psf, bounds = legacy_psfex_psf_and_bbox
+    data = legacy_psf.getSerializationData()
+    if corruption == "comp_nan":
+        data.comp[0] = np.nan
+    elif corruption == "comp_zero":
+        data.comp[:] = 0.0
+    elif corruption == "context_scale_zero":
+        data.context[0][1] = 0.0
+    else:
+        data.comp[:] = -np.abs(data.comp[:]) - 1e-6
+    psf = PSFExWrapper(PsfexPsf.fromSerializationData(data), bounds)
+    center = bounds.center
+    with pytest.raises(BadKernelError) as excinfo:
+        getattr(psf, compute)(x=center.x, y=center.y)
+    assert isinstance(excinfo.value.__cause__, InvalidPsfError)
