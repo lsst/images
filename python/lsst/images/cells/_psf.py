@@ -20,7 +20,7 @@ import numpy as np
 import pydantic
 from tadpl import XY, YX, Bounds, BoundsError, Box, Image, Interval
 from tadpl.cells import CellGrid, CellGridBounds, CellIJ
-from tadpl.psfs import PointSpreadFunction
+from tadpl.psfs import BadKernelError, PointSpreadFunction
 from tadpl.serialization import (
     ArchiveTree,
     ArrayReferenceModel,
@@ -57,6 +57,10 @@ class CellPointSpreadFunction(PointSpreadFunction):
 
     Notes
     -----
+    Evaluations at cells that are not missing but whose kernel image total
+    flux is not a positive finite number raise `~tadpl.psfs.BadKernelError`.
+    Evaluations at missing cells raise `~tadpl.BoundsError`.
+
     Unlike most PSF model types, `CellPointSpreadFunction` can be subset via
     slicing:
 
@@ -130,10 +134,14 @@ class CellPointSpreadFunction(PointSpreadFunction):
     def compute_kernel_image(self, *, x: float, y: float) -> Image:
         index = self.grid.index_of(x=round_half_up(x), y=round_half_up(y))
         try:
-            return self[index]
+            result = self[index]
         except Exception as err:
             err.add_note(f"Evaluating cell PSF at x={x}, y={y}.")
             raise
+        flux = result.array.sum()
+        if not np.isfinite(flux) or flux <= 0.0:
+            raise BadKernelError(f"PSF kernel image at cell {index} sums to {flux}.")
+        return result
 
     def compute_stellar_image(self, *, x: float, y: float) -> Image:
         try:
