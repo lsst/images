@@ -1009,7 +1009,6 @@ class VisitImage(MaskedImage):
                     obs_info = _fix_lsstcam_detector_serial(obs_info, detector)
                 if component == "detector":
                     return detector
-            assert component != "detector", "MyPy can't work this out from the above."
             sky_projection = SkyProjection.from_legacy(
                 legacy_wcs,
                 DetectorFrame(
