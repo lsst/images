@@ -20,7 +20,7 @@ import numpy as np
 import pydantic
 from tadpl import XY, YX, Bounds, BoundsError, Box, Image, Interval
 from tadpl.cells import CellGrid, CellGridBounds, CellIJ
-from tadpl.psfs import PointSpreadFunction
+from tadpl.psfs import BadKernelError, PointSpreadFunction
 from tadpl.serialization import (
     ArchiveTree,
     ArrayReferenceModel,
@@ -29,7 +29,7 @@ from tadpl.serialization import (
     InvalidParameterError,
     OutputArchive,
 )
-from tadpl.utils import round_half_up
+from tadpl.utils import check_odd_size, round_half_up
 
 if TYPE_CHECKING:
     try:
@@ -57,6 +57,10 @@ class CellPointSpreadFunction(PointSpreadFunction):
 
     Notes
     -----
+    Evaluations at cells that are not missing but whose kernel image total
+    flux is not a positive finite number raise `~tadpl.psfs.BadKernelError`.
+    Evaluations at missing cells raise `~tadpl.BoundsError`.
+
     Unlike most PSF model types, `CellPointSpreadFunction` can be subset via
     slicing:
 
@@ -72,6 +76,12 @@ class CellPointSpreadFunction(PointSpreadFunction):
         bounds: CellGridBounds,
         resampling_kernel: Literal["lanczos3", "lanczos5"] = "lanczos5",
     ) -> None:
+        if array.ndim != 4:
+            raise ValueError(
+                f"array must be 4-dimensional (n_cells_y, n_cells_x, psf_y, psf_x); got {array.ndim}."
+            )
+        check_odd_size("psf_shape_y", array.shape[2])
+        check_odd_size("psf_shape_x", array.shape[3])
         self._array = array
         self._bounds: CellGridBounds = bounds
         self._resampling_kernel = resampling_kernel
@@ -96,10 +106,7 @@ class CellPointSpreadFunction(PointSpreadFunction):
 
     @cached_property
     def kernel_bbox(self) -> Box:
-        sy, sx = self._array.shape[2:]
-        ry = sy // 2
-        rx = sx // 2
-        return Box.factory[-ry : ry + 1, -rx : rx + 1]
+        return Box.centered_at(x=0, y=0, shape=self._array.shape[2:])
 
     @overload
     def __getitem__(self, bbox: Box) -> CellPointSpreadFunction: ...
@@ -125,12 +132,16 @@ class CellPointSpreadFunction(PointSpreadFunction):
                 raise TypeError("Invalid argument for CellPointSpreadFunction.__getitem__.")
 
     def compute_kernel_image(self, *, x: float, y: float) -> Image:
-        index = self.grid.index_of(x=round(x), y=round(y))
+        index = self.grid.index_of(x=round_half_up(x), y=round_half_up(y))
         try:
-            return self[index]
+            result = self[index]
         except Exception as err:
             err.add_note(f"Evaluating cell PSF at x={x}, y={y}.")
             raise
+        flux = result.array.sum()
+        if not np.isfinite(flux) or flux <= 0.0:
+            raise BadKernelError(f"PSF kernel image at cell {index} sums to {flux}.")
+        return result
 
     def compute_stellar_image(self, *, x: float, y: float) -> Image:
         try:
@@ -154,11 +165,6 @@ class CellPointSpreadFunction(PointSpreadFunction):
             legacy_result = kernel_image.to_legacy()
         legacy_result.setXY0(Point2I(legacy_result.getX0() + ix, legacy_result.getY0() + iy))
         return Image.from_legacy(legacy_result)
-
-    def compute_stellar_bbox(self, *, x: float, y: float) -> Box:
-        # This is obviously inefficient, but it's what afw does, and hence the
-        # only easy way we've got to replicate what afw does.
-        return self.compute_stellar_image(x=x, y=y).bbox
 
     def serialize(self, archive: OutputArchive[Any]) -> CellPointSpreadFunctionSerializationModel:
         array_model = archive.add_array(self._array)
