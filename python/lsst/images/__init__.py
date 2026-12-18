@@ -42,6 +42,7 @@ from tadpl import (
     ICRS,
     Image,
     ImageSerializationModel,
+    InvalidRegionError,
     Interval,
     IntervalSliceFactory,
     LocalSliceProxy,
