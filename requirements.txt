@@ -5,7 +5,9 @@ numpy >= 2.0
 pydantic >= 2.12
 lsst-resources[https,s3] @ git+https://github.com/lsst/resources@main
 lsst-daf-butler @ git+https://github.com/lsst/daf_butler@main
+lsst-sphgeom @ git+https://github.com/lsst/sphgeom@main
+lsst-utils @ git+https://github.com/lsst/utils@main
 astro-metadata-translator @ git+https://github.com/lsst/astro_metadata_translator@main
 # The extras bring in what the tests need to read and write NDF files and
 # Piff PSFs.
-tadpl[ndf,piff] @ git+https://github.com/lsst/tadpl@main
+tadpl[ndf,piff] @ git+https://github.com/lsst/tadpl@tickets/DM-57371

@@ -28,6 +28,8 @@ dependencies = [
     "fsspec",
     "lsst-daf-butler",
     "lsst-resources",
+    "lsst-sphgeom",
+    "lsst-utils",
     "numpy >= 2.0",
     "pydantic >= 2.12",
     "tadpl",

@@ -1009,7 +1009,6 @@ class VisitImage(MaskedImage):
                     obs_info = _fix_lsstcam_detector_serial(obs_info, detector)
                 if component == "detector":
                     return detector
-            assert component != "detector", "MyPy can't work this out from the above."
             sky_projection = SkyProjection.from_legacy(
                 legacy_wcs,
                 DetectorFrame(
@@ -1061,7 +1060,7 @@ class VisitImageSerializationModel[P: pydantic.BaseModel](MaskedImageSerializati
 
     SCHEMA_NAME: ClassVar[str] = "visit_image"
     SCHEMA_URL_BASE: ClassVar[str] = "https://images.lsst.io/schemas"
-    SCHEMA_VERSION: ClassVar[str] = "1.1.0"
+    SCHEMA_VERSION: ClassVar[str] = "1.2.0"
     MIN_READ_VERSION: ClassVar[int] = 1
     PUBLIC_TYPE: ClassVar[type] = VisitImage
 
