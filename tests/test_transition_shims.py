@@ -43,6 +43,25 @@ SHARED_MODULES = (
 )
 
 
+# Names that tadpl exports but this package does not, keyed by the shared
+# module that exports them. These were added to tadpl after the split, so they
+# were never part of the interface of this package and need no shim. This list
+# is fragile - tests break whenever a new symbol is added to tadpl - but much
+# shorter than a full list of exported types, and hopefully we'll deprecate
+# and remove these shims before the fragility has a chance to cause too much
+# pain.
+NOT_FORWARDED: dict[str, frozenset[str]] = {
+    "": frozenset(
+        {
+            "Ellipse",
+            "EllipseArray",
+            "InvalidEllipseError",
+            "InvalidRegionError",
+        }
+    ),
+}
+
+
 def _import(package: str, shared: str) -> ModuleType:
     return importlib.import_module(f"{package}.{shared}".rstrip("."))
 
@@ -64,7 +83,7 @@ def test_moved_names_are_the_tadpl_objects(shared: str) -> None:
     """
     new = _import("tadpl", shared)
     old = _import("lsst.images", shared)
-    names = _exported(new)
+    names = [name for name in _exported(new) if name not in NOT_FORWARDED.get(shared, ())]
     assert names
     different = [name for name in names if getattr(old, name, None) is not getattr(new, name)]
     assert different == []
