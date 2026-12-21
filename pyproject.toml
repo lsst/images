@@ -35,7 +35,7 @@ dependencies = [
 dynamic = ["version"]
 
 [project.urls]
-"Homepage" = "https://github.com/lsst/images"
+"Homepage" = "https://images.lsst.io/"
 "Source" = "https://github.com/lsst/images"
 
 # tadpl finds the class that reads a file from the name of its schema.
