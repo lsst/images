@@ -4,11 +4,19 @@ on:
   push:
     branches:
       - main
+    tags:
+      # Final release tags such as 30.0.15. Release candidates
+      # (v30.0.15.rc1) and weekly tags (w.2026.51) are not published.
+      - "[0-9]+.[0-9]+.[0-9]+"
   pull_request:
 
 jobs:
   build_sphinx_docs:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,15 +52,17 @@ jobs:
       # requests from ticket branches in the same repository.  This avoids
       # version clutter in the docs and failures when a PR doesn't have access
       # to secrets.
-      - name: Upload to LSST the Docs
-        uses: lsst-sqre/ltd-upload@v1
+      - name: Upload to Docverse
+        uses: lsst-sqre/docverse-upload@v2
         with:
+          org: rubin
           project: "images"
           dir: "doc/_build/html"
-          username: ${{ secrets.LTD_USERNAME }}
-          password: ${{ secrets.LTD_PASSWORD }}
+          github-token: ${{ github.token }}
+          comment-on-pr: "true"
         if: >
-          (github.event_name == 'push' && github.ref_name == 'main')
+          (github.event_name == 'push'
+              && (github.ref_name == 'main' || github.ref_type == 'tag'))
           || (github.event_name == 'workflow_dispatch')
           || (github.event_name == 'pull_request'
               && (startsWith(github.head_ref, 'tickets/')

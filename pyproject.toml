@@ -38,7 +38,7 @@ dependencies = [
 dynamic = ["version"]
 
 [project.urls]
-"Homepage" = "https://github.com/lsst/images"
+"Homepage" = "https://images.lsst.io/"
 "Source" = "https://github.com/lsst/images"
 
 [project.scripts]
