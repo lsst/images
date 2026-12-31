@@ -6,12 +6,17 @@ on:
       - main
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   mypy-coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: mfisherlevine/mypy_coverage@v0.2.4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: mfisherlevine/mypy_coverage@97cd1e060eb41d55c600fc9544bf4621c0d2b096  # v0.2.4
         with:
           python-version: "3.12"
           paths: python
