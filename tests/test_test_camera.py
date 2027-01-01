@@ -25,11 +25,14 @@ import numpy as np
 import pytest
 from astro_metadata_translator import ObservationInfo
 from astropy.coordinates import Angle, SkyCoord
+from tadpl.fields import ChebyshevField
+from tadpl.psfs import GaussianPointSpreadFunction
+from tadpl.tests.scene import Defect, PointSource
 
 import lsst.sphgeom
 from lsst.daf.butler import DimensionRecord
 from lsst.daf.butler.tests.utils import create_populated_sqlite_registry
-from lsst.images import XY, YX
+from lsst.images import XY, YX, Box
 from lsst.images.cameras import DetectorType
 from lsst.images.tests import assert_values_equal
 from lsst.images.tests.camera import _DEFAULT_DETECTOR_SHAPES, TestCamera
@@ -134,6 +137,8 @@ def test_build_defaults() -> None:
     assert camera.physical_filters == {"Cam2-G": "g", "Cam2-R1": "r", "Cam2-R2": "r"}
     assert camera.observing_day_offset == 12.0 * u.h
     assert camera.observation_id_limit == 1024
+    assert camera.saturation_level == {}
+    assert camera.defects == {}
     # The smallest camera the helper can build is already heterogeneous.
     assert len(set(_DEFAULT_DETECTOR_SHAPES.values())) == 2
     assert sorted(camera.detectors) == [1, 2, 3, 4, 5]
@@ -147,6 +152,177 @@ def test_build_defaults() -> None:
     assert [d.type for d in wfs] == [DetectorType.WAVEFRONT] * 2
     assert sum(d.orientation.focal_plane_x for d in wfs) / 2 == pytest.approx(1.14)
     assert all(d.orientation.focal_plane_y == pytest.approx(1.14) for d in wfs)
+
+
+def test_build_saturation_and_defects() -> None:
+    """build() resolves science detector-ID and physical-type keys into
+    per-detector mappings that cover only science detectors.
+    """
+    hot_column = Defect(bbox=Box.factory[0:120, 0:1], value=10.0 * u.electron)
+    stuck_pixel = Defect(bbox=Box.factory[60:61, 3:4], value=0.0 * u.electron)
+    camera = TestCamera.build(
+        saturation_level={
+            "type1": 1e4 * u.electron,
+            1: 5e3 * u.electron,
+        },
+        defects={"type1": [hot_column], 2: [stuck_pixel]},
+    )
+    # Default grid: detectors 1 and 2 are type1, 3 is type2, and detectors 4
+    # and 5 are the (type1-chip) wavefront sensors, which take no saturation
+    # levels or defects.
+    assert camera.saturation_level == {
+        1: 5e3 * u.electron,
+        2: 1e4 * u.electron,
+    }
+    assert camera.defects == {
+        1: [hot_column],
+        2: [hot_column, stuck_pixel],
+    }
+
+
+def test_setup_scene_options() -> None:
+    """setup_scene_options resolves against an existing camera, and omitted
+    arguments leave their attribute untouched.
+    """
+    stuck_pixel = Defect(bbox=Box.factory[60:61, 3:4], value=0.0 * u.electron)
+    camera = TestCamera.build()
+    camera.setup_scene_options(defects={2: [stuck_pixel]})
+    assert camera.defects == {2: [stuck_pixel]}
+    assert camera.saturation_level == {}
+    camera.setup_scene_options(saturation_level={"type1": 1e4 * u.electron})
+    assert camera.defects == {2: [stuck_pixel]}
+    # Default grid: only the science type1 detectors (1 and 2) resolve.
+    assert camera.saturation_level == {1: 1e4 * u.electron, 2: 1e4 * u.electron}
+    camera.setup_scene_options(defects={})
+    assert camera.defects == {}
+
+
+_BAD_PIXEL = Defect(bbox=Box.factory[60:61, 3:4], value=0.0 * u.electron)
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "exception", "message"),
+    [
+        ({"saturation_level": {"nope": 1.0 * u.electron}}, LookupError, "saturation_level key 'nope'"),
+        ({"saturation_level": {99: 1.0 * u.electron}}, LookupError, "saturation_level key 99"),
+        (
+            {"saturation_level": {4: 1.0 * u.electron}},
+            ValueError,
+            r"saturation_level key 4 names a WAVEFRONT",
+        ),
+        ({"defects": {"nope": [_BAD_PIXEL]}}, LookupError, "defects key 'nope'"),
+        ({"defects": {99: [_BAD_PIXEL]}}, LookupError, "defects key 99"),
+        ({"defects": {5: [_BAD_PIXEL]}}, ValueError, r"defects key 5 names a WAVEFRONT"),
+    ],
+)
+def test_setup_scene_options_bad_keys(
+    kwargs: dict[str, Any], exception: type[Exception], message: str
+) -> None:
+    """Scene option keys must name science detectors or physical types."""
+    with pytest.raises(exception, match=message):
+        TestCamera.build(**kwargs)
+
+
+def test_make_observation_scenes() -> None:
+    """make_observation_scenes wires camera state and per-observation options
+    into one Scene per science detector.
+    """
+    hot_column = Defect(bbox=Box.factory[0:120, 0:1], value=10.0 * u.electron)
+    extra_pixel = Defect(bbox=Box.factory[10:11, 10:11], value=3.0 * u.electron)
+    camera = TestCamera.build(
+        saturation_level={"type1": 1e4 * u.electron},
+        defects={"type1": [hot_column]},
+    )
+    obs_info = _one_observation(camera)
+    psf = GaussianPointSpreadFunction(sigma=1.5, bounds=Box.factory[0:200, 0:200], stamp_size=11)
+    scaling = ChebyshevField(
+        bounds=Box.factory[0:200, 0:200],
+        coefficients=np.array([[2.0]]),
+        unit=u.nJy / u.electron,
+    )
+    source = PointSource(ra=POINTING.ra, dec=POINTING.dec, flux=1e6 * u.nJy)
+    scenes = camera.make_observation_scenes(
+        obs_info,
+        psfs={1: psf},
+        photometric_scalings={2: scaling},
+        psf_fwhm=3.0 * u.pix,
+        bg_noise_variance=4.0 * u.nJy**2,
+        sources=[source],
+        defects={2: [extra_pixel]},
+        mask_planes={"MY_PLANE": "Because I can."},
+    )
+    # Default grid: detectors 1 and 2 are type1, 3 is type2, 4 and 5 are
+    # wavefront sensors.
+    assert set(scenes) == {1, 2, 3}
+    for detector_id, scene in scenes.items():
+        assert scene.bbox == camera.detectors[detector_id].bbox
+        assert scene.unit == u.nJy
+        assert scene.bg_noise_variance == 4.0 * u.nJy**2
+        assert scene.source_noise_gain == 1.0 * u.electron
+        assert scene.sources == [source]
+        assert scene.mask_planes == {"MY_PLANE": "Because I can."}
+    assert scenes[1].psf is psf
+    assert scenes[1].photometric_scaling is not scaling
+    assert scenes[2].photometric_scaling is scaling
+    for detector_id in (2, 3):
+        assert isinstance(scenes[detector_id].psf, GaussianPointSpreadFunction)
+        assert scenes[detector_id].psf.sigma == pytest.approx(3.0 / 2.3548200450309493)
+    assert scenes[1].saturation_level == 1e4 * u.electron
+    assert scenes[2].saturation_level == 1e4 * u.electron
+    assert scenes[3].saturation_level is None
+    assert scenes[1].defects == [hot_column]
+    assert scenes[2].defects == [hot_column, extra_pixel]
+    assert scenes[3].defects == []
+
+
+def test_make_observation_scenes_defaults() -> None:
+    """Omitted options leave SceneFields at their zero/empty defaults, and
+    background noise defaults to zero in the scene units.
+    """
+    camera = TestCamera.build()
+    scenes = camera.make_observation_scenes(_one_observation(camera), unit=u.electron)
+    assert set(scenes) == {1, 2, 3}
+    assert scenes[1].bg_noise_variance == 0.0 * u.electron**2
+    assert scenes[1].defects == []
+    assert scenes[1].mask_planes == {}
+
+
+def test_make_observation_scenes_render() -> None:
+    """Scenes from make_observation_scenes render end to end."""
+    stuck_pixel = Defect(bbox=Box.factory[60:61, 3:4], value=0.0 * u.electron)
+    camera = TestCamera.build(saturation_level={1: 100.0 * u.nJy}, defects={1: [stuck_pixel]})
+    obs_info = _one_observation(camera)
+    # Detector pixel grids are centered on the field origin, so ask the
+    # scene's own projection where the detector center points.
+    center = camera.make_observation_scenes(obs_info)[1].sky_projection.pixel_to_sky(
+        camera.detectors[1].bbox.center
+    )
+    source = PointSource(ra=center.ra, dec=center.dec, flux=1e5 * u.nJy)
+    scenes = camera.make_observation_scenes(obs_info, sources=[source])
+    masked_image = scenes[1].render_scene(rng=np.random.default_rng(7))
+    assert masked_image.bbox == camera.detectors[1].bbox
+    assert masked_image.image.array.max() == pytest.approx(100.0, rel=1e-3)
+    assert masked_image.variance.array.max() > 0
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "exception", "message"),
+    [
+        ({"psfs": {99: None}}, LookupError, "psfs key 99"),
+        ({"psfs": {4: None}}, ValueError, r"psfs key 4 names a WAVEFRONT"),
+        ({"psfs": {"type1": None}}, LookupError, r"psfs key 'type1' must be a detector ID"),
+        ({"photometric_scalings": {"type1": None}}, LookupError, "must be a detector ID"),
+        ({"defects": {5: []}}, ValueError, r"defects key 5 names a WAVEFRONT"),
+        ({"defects": {99: []}}, LookupError, "defects key 99"),
+    ],
+)
+def test_make_observation_scenes_bad_keys(
+    kwargs: dict[str, Any], exception: type[Exception], message: str
+) -> None:
+    """Scene option mapping keys must name science detector IDs."""
+    camera = TestCamera.build()
+    with pytest.raises(exception, match=message):
+        camera.make_observation_scenes(_one_observation(camera), **kwargs)
 
 
 @pytest.mark.parametrize(

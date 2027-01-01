@@ -18,6 +18,7 @@ import dataclasses
 import itertools
 import string
 from collections.abc import Iterable, Iterator, Mapping
+from typing import Any
 
 import astropy.time
 import astropy.units as u
@@ -33,6 +34,9 @@ from tadpl import (
     SkyProjection,
     Transform,
 )
+from tadpl.fields import BaseField
+from tadpl.psfs import PointSpreadFunction
+from tadpl.tests.scene import Defect, Scene, SceneFields, Source
 
 import lsst.sphgeom
 from lsst.daf.butler import Butler, DimensionRecord, DimensionUniverse, Registry, Timespan
@@ -125,6 +129,23 @@ class TestCamera:
     observation_id_limit: int = 1024
     """One past the maximum value for exposure and visit IDs."""
 
+    saturation_level: dict[int, u.Quantity] = dataclasses.field(default_factory=dict)
+    """Maximum pixel values (saturation levels) keyed by science detector ID.
+
+    Detectors absent from this mapping do not saturate; wavefront sensors
+    are always absent (since we never make `tadpl.tests.scene.Scene` objects
+    for them).  Quantities may be in instrumental or calibrated units.
+    """
+
+    defects: dict[int, list[Defect]] = dataclasses.field(default_factory=dict)
+    """Camera-intrinsic defects keyed by science detector ID.
+
+    These are constant across observations.  Wavefront sensors are always
+    absent (since we never make `tadpl.tests.scene.Scene` objects for them).
+    Defect bounding boxes must lie inside the bounding box of the detector
+    they are applied to.
+    """
+
     @staticmethod
     def build(
         *,
@@ -141,6 +162,8 @@ class TestCamera:
         observing_day_offset: u.Quantity = 12.0 * u.h,
         observation_id_limit: int = 1024,
         detector_rotations: Mapping[int, u.Quantity] | None = None,
+        saturation_level: Mapping[int | str, u.Quantity] | None = None,
+        defects: Mapping[int | str, Iterable[Defect]] | None = None,
     ) -> TestCamera:
         """Build the test helper.
 
@@ -198,6 +221,10 @@ class TestCamera:
             Mapping from detector ID to its rotation angle in the focal plane
             (`..cameras.Orientation.yaw`).  IDs that are not actually
             generated and wavefront sensor IDS are ignored.
+        saturation_level
+            Forwarded to `TestCamera.setup_scene_options`.
+        defects
+            Forwarded to `TestCamera.setup_scene_options`.
 
         Returns
         -------
@@ -284,7 +311,7 @@ class TestCamera:
             for detector_id, detector_attributes in attributes.items()
         }
         physical_filters = TestCamera._build_physical_filters(name, bands)
-        return TestCamera(
+        camera = TestCamera(
             name=name,
             frames=frames,
             detectors=detectors,
@@ -292,6 +319,112 @@ class TestCamera:
             observing_day_offset=observing_day_offset,
             observation_id_limit=observation_id_limit,
         )
+        camera.setup_scene_options(saturation_level=saturation_level, defects=defects)
+        return camera
+
+    def setup_scene_options(
+        self,
+        *,
+        saturation_level: Mapping[int | str, u.Quantity] | None = None,
+        defects: Mapping[int | str, Iterable[Defect]] | None = None,
+    ) -> None:
+        """Resolve camera-level scene rendering options for this camera.
+
+        Parameters
+        ----------
+        saturation_level
+            Mapping from detector ID or physical type to the saturation level
+            in `tadpl.tests.scene.SceneFields.saturation_level`.  Detector ID
+            entries take precedence.
+        defects
+            Mapping from detector ID or physical type to a list of defects
+            that are present in every scene for the matching detector(s).
+            Multiple matches for a detector are concatenated.
+
+        Notes
+        -----
+        Provided arguments replace `TestCamera.saturation_level` and
+        `TestCamera.defects` outright; omitted arguments leave the
+        corresponding attribute untouched (pass an empty mapping to clear
+        one).  Because scenes are rendered only for science detectors, the
+        values associated with physical type keys apply only to
+        `~..camera.DetectorType.SCIENCE` detectors.
+
+        Raises
+        ------
+        LookupError
+            Raised if a key does not correspond to a detector ID or physical
+            type.
+        ValueError
+            Raised if a detector ID key matches a detector with its type not
+            equal to `~..camera.DetectorType.SCIENCE`.
+        """
+        science = [detector for detector in self.detectors.values() if detector.type is DetectorType.SCIENCE]
+        if saturation_level is not None:
+            self._check_scene_option_keys(saturation_level, "saturation_level")
+            # TODO: consider a dict.pop(..., None) chain on a dict copy
+            # followed by an expectation that it's empty.
+            levels_by_id = {k: v for k, v in saturation_level.items() if isinstance(k, int)}
+            levels_by_type = {k: v for k, v in saturation_level.items() if isinstance(k, str)}
+            saturation_levels: dict[int, u.Quantity] = {}
+            for detector in science:
+                level = levels_by_id.get(detector.id, levels_by_type.get(detector.physical_type))
+                if level is not None:
+                    saturation_levels[detector.id] = level
+            self.saturation_level = saturation_levels
+        if defects is not None:
+            self._check_scene_option_keys(defects, "defects")
+            defects_by_id = {k: v for k, v in defects.items() if isinstance(k, int)}
+            defects_by_type = {k: v for k, v in defects.items() if isinstance(k, str)}
+            defect_lists: dict[int, list[Defect]] = {}
+            for detector in science:
+                detector_defects = [
+                    *defects_by_type.get(detector.physical_type, ()),
+                    *defects_by_id.get(detector.id, ()),
+                ]
+                if detector_defects:
+                    defect_lists[detector.id] = detector_defects
+            self.defects = defect_lists
+
+    def _check_scene_option_keys(
+        self,
+        options: Mapping[Any, object],
+        name: str,
+        *,
+        allow_physical_types: bool = True,
+    ) -> None:
+        """Check the keys of a scene option mapping.
+
+        Parameters
+        ----------
+        options
+            Mapping whose keys are checked.
+        name
+            Name of the mapping, for error messages.
+        allow_physical_types
+            Whether physical type name keys are accepted in addition to
+            detector ID keys.
+
+        Raises
+        ------
+        LookupError
+            Raised if a key is neither a detector ID nor a physical type, or
+            if ``allow_physical_types`` is false and a key is a physical type.
+        ValueError
+            Raised if a detector ID key names a non-science detector.
+        """
+        physical_types = {detector.physical_type for detector in self.detectors.values()}
+        for key in options:
+            if isinstance(key, int):
+                detector = self.detectors.get(key)
+                if detector is None:
+                    raise LookupError(f"{name} key {key} is not a detector ID or physical type.")
+                if detector.type is not DetectorType.SCIENCE:
+                    raise ValueError(f"{name} key {key} names a {detector.type.value} detector.")
+            elif not allow_physical_types:
+                raise LookupError(f"{name} key {key!r} must be a detector ID.")
+            elif key not in physical_types:
+                raise LookupError(f"{name} key {key!r} is not a detector ID or physical type.")
 
     @staticmethod
     def detector_name(row: int, col: int, label: str | None = None) -> str:
@@ -980,3 +1113,114 @@ class TestCamera:
         for element in dimensions.elements:
             if records_for_element := by_element.get(element, []):
                 butler.registry.insertDimensionData(element, *records_for_element, skip_existing=True)
+
+    def make_observation_scenes(
+        self,
+        obs_info: ObservationInfo,
+        *,
+        unit: u.UnitBase = u.nJy,
+        psfs: Mapping[int, PointSpreadFunction] | None = None,
+        photometric_scalings: Mapping[int, BaseField] | None = None,
+        psf_fwhm: u.Quantity = 4.0 * u.pix,
+        photometric_factor: u.Quantity = 2.0 * u.nJy / u.electron,
+        bg_noise_variance: u.Quantity | None = None,
+        source_noise_gain: u.Quantity = 1.0 * u.electron,
+        sources: Iterable[Source] = (),
+        defects: Mapping[int, Iterable[Defect]] | None = None,
+        mask_planes: Mapping[str, str] | None = None,
+    ) -> dict[int, Scene]:
+        """Construct `~tadpl.tests.scene.Scene` objects for rendering images
+        of the given observation (one for each science detector).
+
+        Parameters
+        ----------
+        obs_info
+            Observational metadata.
+        unit
+            Units for image pixels.
+        psfs
+            Mapping from science detector ID to the point-spread function for
+            that detector.  Detectors absent from the mapping get a Gaussian
+            PSF of ``psf_fwhm``.
+        photometric_scalings
+            Mapping from science detector ID to the field that maps
+            instrumental units to calibrated units.  Detectors absent from
+            the mapping get a constant scaling of ``photometric_factor``.
+        psf_fwhm
+            Full width at half-maximum for a Gaussian PSF, used for detectors
+            with no entry in ``psfs``.
+        photometric_factor
+            Unit-aware scalar that maps instrumental units to calibrated
+            units, used for detectors with no entry in
+            ``photometric_scalings``.
+        bg_noise_variance
+            Background noise added to every pixel (variance), in ``unit``
+            squared.  `None` selects zero.
+        source_noise_gain
+            Noise from sources (variance), as a multiplier on the flux.  May
+            be dimensionless or relate instrumental to calibrated units or
+            vice versa.
+        sources
+            Sources to add.  This should generally only include sources
+            specific to a subset of observations; sources added to all
+            observations should be passed to `~tadpl.tests.scene.Scene`
+            render methods.
+        defects
+            Mapping from science detector ID to single-observation defects to
+            add to that detector's scenes, in addition to the static
+            `TestCamera.defects`.
+        mask_planes
+            Planes for the attached masks, as a mapping from name to
+            description.
+
+        Returns
+        -------
+        scenes
+            Mapping of scenes, keyed by science detector ID.
+
+        Raises
+        ------
+        LookupError
+            Raised if a key of ``psfs``, ``photometric_scalings``, or
+            ``defects`` is not a science detector ID.
+        ValueError
+            Raised if a detector ID key names a non-science detector.
+        """
+        sky_projections = self.make_sky_projections(obs_info)
+        sources = list(sources)
+        if psfs is not None:
+            self._check_scene_option_keys(psfs, "psfs", allow_physical_types=False)
+        if photometric_scalings is not None:
+            self._check_scene_option_keys(
+                photometric_scalings,
+                "photometric_scalings",
+                allow_physical_types=False,
+            )
+        if defects is not None:
+            self._check_scene_option_keys(defects, "defects", allow_physical_types=False)
+        scenes = {}
+        for detector in self.detectors.values():
+            if detector.type is not DetectorType.SCIENCE:
+                continue
+            fields = SceneFields(
+                bbox=detector.bbox,
+                unit=unit,
+                bg_noise_variance=bg_noise_variance,
+                source_noise_gain=source_noise_gain,
+                saturation_level=self.saturation_level.get(detector.id),
+                defects=[
+                    *self.defects.get(detector.id, ()),
+                    *(defects or {}).get(detector.id, ()),
+                ],
+                mask_planes=dict(mask_planes or {}),
+            )
+            scenes[detector.id] = Scene(
+                fields,
+                sky_projections[detector.id],
+                psf=(psfs or {}).get(detector.id),
+                psf_fwhm=psf_fwhm.to_value(u.pix),
+                photometric_scaling=(photometric_scalings or {}).get(detector.id),
+                photometric_factor=photometric_factor,
+                sources=sources,
+            )
+        return scenes
